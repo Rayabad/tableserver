@@ -1,0 +1,130 @@
+export type Suit = "dots" | "bams" | "cracks";
+export type BonusSuit = "wind" | "dragon" | "flower" | "season";
+export type Seat = 0 | 1 | 2 | 3;
+export type PlayerKind = "human" | "ai" | "remote";
+
+export type Kind = string;
+
+export interface Tile {
+  id: string;
+  kind: Kind;
+}
+
+export type MeldType = "chow" | "pung" | "kong";
+
+export interface Meld {
+  type: MeldType;
+  tiles: Tile[];
+  concealed: boolean;
+  from: Seat | null;
+}
+
+export type ClaimKind = "chow" | "pung" | "kong" | "mahjong";
+
+export interface Claim {
+  seat: Seat;
+  kind: ClaimKind;
+  /** Two tiles from hand that complete a chow with the discard. */
+  chowTiles?: [Tile, Tile];
+}
+
+export interface Player {
+  id: string;
+  name: string;
+  kind: PlayerKind;
+  seat: Seat;
+  hand: Tile[];
+  flowers: Tile[];
+  melds: Meld[];
+  chips: number;
+}
+
+export type Phase =
+  | { t: "idle" }
+  | { t: "draw"; seat: Seat; thinkUntil: number }
+  | { t: "discard"; seat: Seat; thinkUntil: number }
+  | {
+      t: "claims";
+      from: Seat;
+      tile: Tile;
+      deadline: number;
+      queued: Claim[];
+      humanSeats: Seat[];
+    }
+  | { t: "result"; result: RoundResult };
+
+export interface RoundResult {
+  winner: Seat | null;
+  way: "discard" | "bunot" | "bisaklat" | "draw";
+  from: Seat | null;
+  tile: Tile | null;
+  patterns: string[];
+  points: number;
+  payments: [number, number, number, number];
+  hand: Tile[];
+  melds: Meld[];
+  flowers: Tile[];
+}
+
+export interface LogLine {
+  id: number;
+  text: string;
+}
+
+export interface MatchState {
+  seed: number;
+  wall: Tile[];
+  dead: Tile[];
+  discards: { tile: Tile; from: Seat }[];
+  players: [Player, Player, Player, Player];
+  dealer: Seat;
+  round: number;
+  phase: Phase;
+  log: LogLine[];
+  logSeq: number;
+  startedAt: number;
+  humanSeat: Seat;
+}
+
+export type ClientAction =
+  | { type: "deal" }
+  | { type: "draw"; seat: Seat }
+  | { type: "discard"; seat: Seat; tileId: string }
+  | { type: "claim"; seat: Seat; kind: ClaimKind; chowTileIds?: [string, string] }
+  | { type: "pass"; seat: Seat }
+  | { type: "secret_kong"; seat: Seat; kind: Kind }
+  | { type: "sagasa"; seat: Seat; meldIndex: number }
+  | { type: "next_round" };
+
+export interface PublicPlayer {
+  id: string;
+  name: string;
+  kind: PlayerKind;
+  seat: Seat;
+  handCount: number;
+  flowers: Tile[];
+  melds: Meld[];
+  chips: number;
+}
+
+export interface ClientView {
+  you: Seat;
+  players: PublicPlayer[];
+  hand: Tile[];
+  discards: { tile: Tile; from: Seat }[];
+  phase: Phase;
+  wallLeft: number;
+  deadLeft: number;
+  log: LogLine[];
+  round: number;
+  dealer: Seat;
+  legalClaims: Claim[];
+  canSecretKong: Kind[];
+  canSagasa: number[];
+  waiting: boolean;
+}
+
+export const SEAT_WIND = ["East", "South", "West", "North"] as const;
+export const SEAT_LABEL = ["Mano", "South", "West", "North"] as const;
+export const STARTING_CHIPS = 500;
+export const HOUSE_NAMES = ["Rosa", "Jun", "Liza"] as const;

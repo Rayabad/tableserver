@@ -1,0 +1,583 @@
+import { scoreWin, settlePayments } from "./scoring";
+import {
+  countKinds,
+  createWall,
+  isBonus,
+  isSuited,
+  rankOf,
+  removeIds,
+  sortHand,
+  suitOf,
+  tilesOfKind,
+} from "./tiles";
+import type {
+  Claim,
+  ClaimKind,
+  ClientAction,
+  ClientView,
+  Kind,
+  MatchState,
+  Player,
+  PublicPlayer,
+  RoundResult,
+  Seat,
+  Tile,
+} from "./types";
+import { HOUSE_NAMES, STARTING_CHIPS } from "./types";
+import { isWinningHand, winningTiles } from "./win";
+
+const AI_THINK_MS = 720;
+const CLAIM_HUMAN_MS = 8000;
+const CLAIM_AI_MS = 380;
+
+function seatOf(n: number): Seat {
+  return (((n % 4) + 4) % 4) as Seat;
+}
+
+function clone<T>(v: T): T {
+  return structuredClone(v);
+}
+
+function pushLog(state: MatchState, text: string) {
+  state.logSeq += 1;
+  state.log = [...state.log.slice(-36), { id: state.logSeq, text }];
+}
+
+function thinkUntil(now: number, player: Player): number {
+  return player.kind === "ai" ? now + AI_THINK_MS : now;
+}
+
+export function findChowOptions(hand: Tile[], discard: Tile): [Tile, Tile][] {
+  if (!isSuited(discard.kind)) return [];
+  const suit = suitOf(discard.kind);
+  const r = rankOf(discard.kind);
+  const pool = hand.filter((t) => isSuited(t.kind) && suitOf(t.kind) === suit);
+  const options: [Tile, Tile][] = [];
+  const take = (a: number, b: number) => {
+    const ta = pool.find((t) => rankOf(t.kind) === a);
+    if (!ta) return;
+    const tb = pool.find((t) => t.id !== ta.id && rankOf(t.kind) === b);
+    if (ta && tb) options.push([ta, tb]);
+  };
+  if (r >= 3) take(r - 2, r - 1);
+  if (r >= 2 && r <= 8) take(r - 1, r + 1);
+  if (r <= 7) take(r + 1, r + 2);
+  return options;
+}
+
+export function collectClaims(player: Player, discard: Tile, from: Seat): Claim[] {
+  if (player.seat === from) return [];
+  const claims: Claim[] = [];
+  const hand = player.hand;
+  if (isWinningHand([...hand, discard], player.melds)) {
+    claims.push({ seat: player.seat, kind: "mahjong" });
+  }
+  const n = hand.filter((t) => t.kind === discard.kind).length;
+  if (n >= 3) claims.push({ seat: player.seat, kind: "kong" });
+  if (n >= 2) claims.push({ seat: player.seat, kind: "pung" });
+  if (player.seat === seatOf(from + 1)) {
+    for (const pair of findChowOptions(hand, discard)) {
+      claims.push({ seat: player.seat, kind: "chow", chowTiles: pair });
+    }
+  }
+  return claims;
+}
+
+function bestClaim(queued: Claim[], from: Seat): Claim | null {
+  const dist = (s: Seat) => seatOf(s - from + 4) || 4;
+  const pick = (kind: ClaimKind) =>
+    queued
+      .filter((c) => c.kind === kind)
+      .sort((a, b) => dist(a.seat) - dist(b.seat))[0];
+  return pick("mahjong") ?? pick("kong") ?? pick("pung") ?? pick("chow") ?? null;
+}
+
+function drawFrom(state: MatchState, dead: boolean): Tile | null {
+  if (dead) {
+    if (state.dead.length) return state.dead.pop() ?? null;
+    if (state.wall.length) return state.wall.pop() ?? null;
+    return null;
+  }
+  if (state.wall.length) return state.wall.pop() ?? null;
+  return null;
+}
+
+function payEach(state: MatchState, to: Seat, amount: number, reason: string) {
+  for (let s = 0; s < 4; s++) {
+    if (s === to) continue;
+    state.players[s as Seat].chips -= amount;
+    state.players[to].chips += amount;
+  }
+  pushLog(state, reason);
+}
+
+function replaceFlowersFor(state: MatchState, seat: Seat) {
+  const p = state.players[seat];
+  let guard = 0;
+  while (guard++ < 24) {
+    const bonus = p.hand.filter((t) => isBonus(t.kind));
+    if (!bonus.length) break;
+    p.hand = p.hand.filter((t) => !isBonus(t.kind));
+    p.flowers.push(...bonus);
+    for (const f of bonus) {
+      const repl = drawFrom(state, true);
+      if (repl) p.hand.push(repl);
+    }
+    if (p.flowers.length >= 13 && p.flowers.length - bonus.length < 13) {
+      payEach(state, seat, 20, `${p.name} collects 13 flowers.`);
+    }
+    if (p.flowers.length >= 16 && p.flowers.length - bonus.length < 16) {
+      payEach(state, seat, 20, `${p.name} collects 16 flowers.`);
+    }
+  }
+  p.hand = sortHand(p.hand);
+}
+
+function replaceAllFlowers(state: MatchState) {
+  for (let i = 0; i < 8; i++) {
+    let any = false;
+    for (let s = 0; s < 4; s++) {
+      const p = state.players[s as Seat];
+      if (p.hand.some((t) => isBonus(t.kind))) {
+        any = true;
+        replaceFlowersFor(state, s as Seat);
+      }
+    }
+    if (!any) break;
+  }
+}
+
+function finishWin(
+  state: MatchState,
+  winner: Seat,
+  way: RoundResult["way"],
+  from: Seat | null,
+  tile: Tile | null,
+): MatchState {
+  const player = state.players[winner];
+  const { points, patterns } = scoreWin({
+    player,
+    concealed: player.hand,
+    winTile: tile,
+    way,
+    discardCount: state.discards.length,
+    dealer: state.dealer,
+    from,
+  });
+  const payments = settlePayments({
+    winner,
+    points,
+    way,
+    from,
+    dealer: state.dealer,
+  });
+  for (let s = 0; s < 4; s++) state.players[s as Seat].chips += payments[s];
+  const result: RoundResult = {
+    winner,
+    way,
+    from,
+    tile,
+    patterns,
+    points,
+    payments,
+    hand: player.hand.slice(),
+    melds: player.melds.slice(),
+    flowers: player.flowers.slice(),
+  };
+  pushLog(
+    state,
+    `${player.name} — Mahjong! ${patterns.filter((p) => p !== "Mahjong").join(" · ") || way}`,
+  );
+  state.phase = { t: "result", result };
+  return state;
+}
+
+function goDraw(state: MatchState, seat: Seat, now: number): MatchState {
+  if (state.wall.length === 0) {
+    pushLog(state, "The wall is gone. Draw.");
+    state.phase = {
+      t: "result",
+      result: {
+        winner: null,
+        way: "draw",
+        from: null,
+        tile: null,
+        patterns: ["Patay"],
+        points: 0,
+        payments: [0, 0, 0, 0],
+        hand: [],
+        melds: [],
+        flowers: [],
+      },
+    };
+    return state;
+  }
+  state.phase = { t: "draw", seat, thinkUntil: thinkUntil(now, state.players[seat]) };
+  return state;
+}
+
+function goDiscard(state: MatchState, seat: Seat, now: number): MatchState {
+  state.phase = { t: "discard", seat, thinkUntil: thinkUntil(now, state.players[seat]) };
+  return state;
+}
+
+function enterClaims(state: MatchState, from: Seat, tile: Tile, now: number): MatchState {
+  const queued: Claim[] = [];
+  const humanSeats: Seat[] = [];
+  for (let s = 0; s < 4; s++) {
+    const seat = s as Seat;
+    if (seat === from) continue;
+    const p = state.players[seat];
+    const cs = collectClaims(p, tile, from);
+    if (!cs.length) continue;
+    if (p.kind === "ai") {
+      const picked = pickQueuedAiClaim(cs, p);
+      if (picked) queued.push(picked);
+    } else {
+      humanSeats.push(seat);
+    }
+  }
+  if (humanSeats.length) {
+    state.phase = {
+      t: "claims",
+      from,
+      tile,
+      deadline: now + CLAIM_HUMAN_MS,
+      queued,
+      humanSeats,
+    };
+    return state;
+  }
+  return resolveQueued(state, from, tile, queued, now);
+}
+
+function pickQueuedAiClaim(cs: Claim[], player: Player): Claim | null {
+  const mj = cs.find((c) => c.kind === "mahjong");
+  if (mj) return mj;
+  const kong = cs.find((c) => c.kind === "kong");
+  if (kong) return kong;
+  const pung = cs.find((c) => c.kind === "pung");
+  if (pung) return pung;
+  const chow = cs.find((c) => c.kind === "chow");
+  if (!chow?.chowTiles) return null;
+  const counts = countKinds(player.hand);
+  if (chow.chowTiles.some((t) => (counts.get(t.kind) ?? 0) >= 3)) return null;
+  return chow;
+}
+
+function resolveQueued(
+  state: MatchState,
+  from: Seat,
+  tile: Tile,
+  queued: Claim[],
+  now: number,
+): MatchState {
+  const claim = bestClaim(queued, from);
+  if (!claim) return goDraw(state, seatOf(from + 1), now);
+  const p = state.players[claim.seat];
+  if (claim.kind === "mahjong") {
+    p.hand = sortHand([...p.hand, tile]);
+    state.discards = state.discards.filter((d) => d.tile.id !== tile.id);
+    return finishWin(state, claim.seat, "discard", from, tile);
+  }
+  state.discards = state.discards.filter((d) => d.tile.id !== tile.id);
+  if (claim.kind === "pung") {
+    const taken = tilesOfKind(p.hand, tile.kind, 2);
+    p.hand = removeIds(p.hand, taken.map((t) => t.id));
+    p.melds.push({ type: "pung", tiles: [...taken, tile], concealed: false, from });
+    pushLog(state, `${p.name} pongs.`);
+    return goDiscard(state, claim.seat, now);
+  }
+  if (claim.kind === "kong") {
+    const taken = tilesOfKind(p.hand, tile.kind, 3);
+    p.hand = removeIds(p.hand, taken.map((t) => t.id));
+    p.melds.push({ type: "kong", tiles: [...taken, tile], concealed: false, from });
+    pushLog(state, `${p.name} kangs.`);
+    payEach(state, claim.seat, 10, `${p.name} — exposed kang.`);
+    const repl = drawFrom(state, true);
+    if (repl) {
+      p.hand.push(repl);
+      replaceFlowersFor(state, claim.seat);
+    }
+    p.hand = sortHand(p.hand);
+    if (isWinningHand(p.hand, p.melds)) return goDiscard(state, claim.seat, now);
+    return goDiscard(state, claim.seat, now);
+  }
+  const pair = claim.chowTiles;
+  if (!pair) return goDraw(state, seatOf(from + 1), now);
+  p.hand = removeIds(p.hand, [pair[0].id, pair[1].id]);
+  p.melds.push({ type: "chow", tiles: sortHand([pair[0], pair[1], tile]), concealed: false, from });
+  pushLog(state, `${p.name} chows.`);
+  return goDiscard(state, claim.seat, now);
+}
+
+function dealWall(state: MatchState, now: number): MatchState {
+  const tiles = createWall(state.seed + state.round * 997);
+  state.dead = tiles.slice(0, 16);
+  state.wall = tiles.slice(16);
+  state.discards = [];
+  for (const p of state.players) {
+    p.hand = [];
+    p.flowers = [];
+    p.melds = [];
+  }
+  for (let i = 0; i < 16; i++) {
+    for (let s = 0; s < 4; s++) {
+      const t = state.wall.pop();
+      if (t) state.players[s as Seat].hand.push(t);
+    }
+  }
+  const extra = state.wall.pop();
+  if (extra) state.players[state.dealer].hand.push(extra);
+  replaceAllFlowers(state);
+  for (const p of state.players) p.hand = sortHand(p.hand);
+
+  const dealer = state.players[state.dealer];
+  if (isWinningHand(dealer.hand, dealer.melds)) {
+    pushLog(state, `${dealer.name} — Bisaklat!`);
+    return finishWin(state, state.dealer, "bisaklat", null, extra ?? null);
+  }
+  pushLog(state, `Round ${state.round}. ${dealer.name} is mano.`);
+  return goDiscard(state, state.dealer, now);
+}
+
+export function createMatch(opts: {
+  seed: number;
+  humanName: string;
+  now?: number;
+  extras?: { id: string; name: string; kind: Player["kind"] }[];
+}): MatchState {
+  const extras = opts.extras ?? [];
+  const make = (seat: Seat): Player => {
+    if (seat === 0) {
+      return {
+        id: "you",
+        name: opts.humanName || "You",
+        kind: "human",
+        seat,
+        hand: [],
+        flowers: [],
+        melds: [],
+        chips: STARTING_CHIPS,
+      };
+    }
+    const extra = extras[seat - 1];
+    const house = HOUSE_NAMES[(seat - 1) % HOUSE_NAMES.length];
+    return {
+      id: extra?.id ?? `ai-${seat}`,
+      name: extra?.name ?? house,
+      kind: extra?.kind ?? "ai",
+      seat,
+      hand: [],
+      flowers: [],
+      melds: [],
+      chips: STARTING_CHIPS,
+    };
+  };
+  const players: MatchState["players"] = [make(0), make(1), make(2), make(3)];
+  return {
+    seed: opts.seed,
+    wall: [],
+    dead: [],
+    discards: [],
+    players,
+    dealer: 0,
+    round: 1,
+    phase: { t: "idle" },
+    log: [],
+    logSeq: 0,
+    startedAt: opts.now ?? 0,
+    humanSeat: 0,
+  };
+}
+
+export function reduce(state: MatchState, action: ClientAction, now: number): MatchState {
+  const next = clone(state);
+  const phase = next.phase;
+
+  if (action.type === "deal") {
+    if (phase.t !== "idle" && phase.t !== "result") return state;
+    if (phase.t === "result") {
+      /* next_round handles this */
+    }
+    if (phase.t === "idle") return dealWall(next, now);
+    return state;
+  }
+
+  if (action.type === "next_round") {
+    if (phase.t !== "result") return state;
+    const winner = phase.result.winner;
+    if (winner != null && winner !== next.dealer) next.dealer = seatOf(next.dealer + 1);
+    next.round += 1;
+    next.seed = (next.seed + 17 + next.round * 13) >>> 0;
+    return dealWall(next, now);
+  }
+
+  if (action.type === "draw") {
+    if (phase.t !== "draw" || phase.seat !== action.seat) return state;
+    const p = next.players[action.seat];
+    const tile = drawFrom(next, false);
+    if (!tile) return goDraw(next, action.seat, now);
+    p.hand.push(tile);
+    replaceFlowersFor(next, action.seat);
+    p.hand = sortHand(p.hand);
+    return goDiscard(next, action.seat, now);
+  }
+
+  if (action.type === "discard") {
+    if (phase.t !== "discard" || phase.seat !== action.seat) return state;
+    const p = next.players[action.seat];
+    const tile = p.hand.find((t) => t.id === action.tileId);
+    if (!tile) return state;
+    p.hand = sortHand(removeIds(p.hand, [tile.id]));
+    next.discards.push({ tile, from: action.seat });
+    pushLog(next, `${p.name} discards ${labelShort(tile)}.`);
+    return enterClaims(next, action.seat, tile, now);
+  }
+
+  if (action.type === "pass") {
+    if (phase.t !== "claims") return state;
+    if (!phase.humanSeats.includes(action.seat)) return state;
+    const left = phase.humanSeats.filter((s) => s !== action.seat);
+    if (left.length) {
+      next.phase = { ...phase, humanSeats: left };
+      return next;
+    }
+    return resolveQueued(next, phase.from, phase.tile, phase.queued, now);
+  }
+
+  if (action.type === "claim") {
+    if (action.kind === "mahjong" && phase.t === "discard" && phase.seat === action.seat) {
+      const p = next.players[action.seat];
+      if (!isWinningHand(p.hand, p.melds)) return state;
+      return finishWin(next, action.seat, "bunot", null, p.hand[p.hand.length - 1] ?? null);
+    }
+    if (phase.t !== "claims") return state;
+    if (!phase.humanSeats.includes(action.seat)) return state;
+    const p = next.players[action.seat];
+    const legal = collectClaims(p, phase.tile, phase.from);
+    const match = legal.find((c) => {
+      if (c.kind !== action.kind) return false;
+      if (c.kind === "chow") {
+        if (!action.chowTileIds || !c.chowTiles) return true;
+        return (
+          action.chowTileIds.includes(c.chowTiles[0].id) &&
+          action.chowTileIds.includes(c.chowTiles[1].id)
+        );
+      }
+      return true;
+    });
+    if (!match) return state;
+    const queued = [...phase.queued, match];
+    return resolveQueued(next, phase.from, phase.tile, queued, now);
+  }
+
+  if (action.type === "secret_kong") {
+    if (phase.t !== "discard" || phase.seat !== action.seat) return state;
+    const p = next.players[action.seat];
+    const taken = tilesOfKind(p.hand, action.kind, 4);
+    if (taken.length < 4) return state;
+    p.hand = removeIds(p.hand, taken.map((t) => t.id));
+    p.melds.push({ type: "kong", tiles: taken, concealed: true, from: null });
+    pushLog(next, `${p.name} — secret kang.`);
+    payEach(next, action.seat, 20, `${p.name} collects for a secret kang.`);
+    const repl = drawFrom(next, true);
+    if (repl) {
+      p.hand.push(repl);
+      replaceFlowersFor(next, action.seat);
+    }
+    p.hand = sortHand(p.hand);
+    return goDiscard(next, action.seat, now);
+  }
+
+  if (action.type === "sagasa") {
+    if (phase.t !== "discard" || phase.seat !== action.seat) return state;
+    const p = next.players[action.seat];
+    const meld = p.melds[action.meldIndex];
+    if (!meld || meld.type !== "pung") return state;
+    const kind = meld.tiles[0]?.kind;
+    const extra = p.hand.find((t) => t.kind === kind);
+    if (!extra || !kind) return state;
+    p.hand = removeIds(p.hand, [extra.id]);
+    meld.type = "kong";
+    meld.tiles = [...meld.tiles, extra];
+    pushLog(next, `${p.name} — sagasa.`);
+    payEach(next, action.seat, 10, `${p.name} collects for sagasa.`);
+    const repl = drawFrom(next, true);
+    if (repl) {
+      p.hand.push(repl);
+      replaceFlowersFor(next, action.seat);
+    }
+    p.hand = sortHand(p.hand);
+    return goDiscard(next, action.seat, now);
+  }
+
+  return state;
+}
+
+function labelShort(tile: Tile): string {
+  if (tile.kind.startsWith("dots-")) return `${tile.kind.slice(5)} circles`;
+  if (tile.kind.startsWith("bams-")) return `${tile.kind.slice(5)} bamboo`;
+  if (tile.kind.startsWith("cracks-")) return `${tile.kind.slice(7)} characters`;
+  return tile.kind;
+}
+
+export function selectView(state: MatchState, you: Seat): ClientView {
+  const p = state.players[you];
+  const legalClaims =
+    state.phase.t === "claims" && state.phase.humanSeats.includes(you)
+      ? collectClaims(p, state.phase.tile, state.phase.from)
+      : state.phase.t === "discard" &&
+          state.phase.seat === you &&
+          isWinningHand(p.hand, p.melds)
+        ? [{ seat: you, kind: "mahjong" as const }]
+        : [];
+
+  const canSecretKong: Kind[] = [];
+  const canSagasa: number[] = [];
+  if (state.phase.t === "discard" && state.phase.seat === you) {
+    const c = countKinds(p.hand);
+    for (const [kind, n] of c) if (n >= 4) canSecretKong.push(kind);
+    p.melds.forEach((m, i) => {
+      if (m.type === "pung" && p.hand.some((t) => t.kind === m.tiles[0]?.kind)) canSagasa.push(i);
+    });
+  }
+
+  const players: PublicPlayer[] = state.players.map((pl) => ({
+    id: pl.id,
+    name: pl.name,
+    kind: pl.kind,
+    seat: pl.seat,
+    handCount: pl.hand.length,
+    flowers: pl.flowers,
+    melds: pl.melds,
+    chips: pl.chips,
+  }));
+
+  return {
+    you,
+    players,
+    hand: p.hand,
+    discards: state.discards,
+    phase: state.phase,
+    wallLeft: state.wall.length,
+    deadLeft: state.dead.length,
+    log: state.log,
+    round: state.round,
+    dealer: state.dealer,
+    legalClaims,
+    canSecretKong,
+    canSagasa,
+    waiting:
+      (state.phase.t === "draw" ||
+        (state.phase.t === "discard" && state.phase.seat !== you)) &&
+      winningTiles(p.hand, p.melds).length > 0,
+  };
+}
+
+export function secretKongKinds(hand: Tile[]): Kind[] {
+  const c = countKinds(hand);
+  const out: Kind[] = [];
+  for (const [kind, n] of c) if (n >= 4) out.push(kind);
+  return out;
+}

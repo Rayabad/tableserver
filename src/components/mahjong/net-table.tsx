@@ -1,0 +1,263 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MahjongTable } from "@/components/mahjong/table";
+import { Button } from "@/components/ui/button";
+import { pickAiAction } from "@/lib/mahjong/ai";
+import { sfxClaim, sfxDiscard, sfxWin, unlockAudio } from "@/lib/mahjong/audio";
+import { createMatch, reduce, selectView } from "@/lib/mahjong/engine";
+import type { ClientAction, ClientView, MatchState, Seat } from "@/lib/mahjong/types";
+import { HOUSE_NAMES } from "@/lib/mahjong/types";
+import { useP2PRoom } from "@/lib/multiplayer/use-p2p-room";
+import { Copy, Check } from "lucide-react";
+
+type Wire =
+  | { t: "hello"; name: string }
+  | { t: "roster"; seats: { id: string; name: string; seat: Seat; kind: "human" | "ai" | "remote" }[] }
+  | { t: "sync"; view: ClientView }
+  | { t: "action"; action: ClientAction };
+
+function isWire(v: unknown): v is Wire {
+  return !!v && typeof v === "object" && "t" in v && typeof (v as { t: unknown }).t === "string";
+}
+
+export function NetTable({
+  code,
+  role,
+  name,
+  muted,
+  onToggleMute,
+  onLeave,
+  onHelp,
+}: {
+  code: string;
+  role: "host" | "guest";
+  name: string;
+  muted: boolean;
+  onToggleMute: () => void;
+  onLeave: () => void;
+  onHelp: () => void;
+}) {
+  const p2p = useP2PRoom({ room: `mesa-${code}`, name });
+  const [match, setMatch] = useState<MatchState | null>(null);
+  const [view, setView] = useState<ClientView | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [roster, setRoster] = useState<{ id: string; name: string; seat: Seat }[]>([]);
+  const matchRef = useRef<MatchState | null>(null);
+  const seatByPeer = useRef(new Map<string, Seat>());
+  const p2pRef = useRef(p2p);
+  p2pRef.current = p2p;
+  matchRef.current = match;
+
+  const connected = p2p.peers.filter((p) => p.connectionState === "connected");
+
+  const pushViews = useCallback(
+    (state: MatchState) => {
+      const hostView = selectView(state, 0);
+      setView(hostView);
+      for (const [peerId, seat] of seatByPeer.current) {
+        p2pRef.current.send({ t: "sync", view: selectView(state, seat) } satisfies Wire, peerId);
+      }
+    },
+    [],
+  );
+
+  const applyHost = useCallback(
+    (action: ClientAction) => {
+      const cur = matchRef.current;
+      if (!cur) return;
+      const prev = cur.phase.t;
+      const next = reduce(cur, action, performance.now());
+      if (next === cur) return;
+      if (action.type === "discard") sfxDiscard();
+      if (action.type === "claim") sfxClaim();
+      if (next.phase.t === "result" && prev !== "result") sfxWin();
+      matchRef.current = next;
+      setMatch(next);
+      setSelectedId(null);
+      pushViews(next);
+    },
+    [pushViews],
+  );
+
+  useEffect(() => {
+    return p2p.onMessage((from, data) => {
+      if (!isWire(data)) return;
+      if (role === "host") {
+        if (data.t === "hello") {
+          const used = new Set(seatByPeer.current.values());
+          const seat = ([1, 2, 3] as Seat[]).find((s) => !used.has(s));
+          if (seat == null) return;
+          seatByPeer.current.set(from, seat);
+          setRoster((r) => {
+            const next = r.filter((x) => x.id !== from).concat({ id: from, name: data.name, seat });
+            const seats = [
+              { id: p2p.selfId, name, seat: 0 as Seat, kind: "human" as const },
+              ...next.map((g) => ({
+                id: g.id,
+                name: g.name,
+                seat: g.seat,
+                kind: "remote" as const,
+              })),
+            ];
+            for (const peer of p2pRef.current.peers) {
+              p2pRef.current.send({ t: "roster", seats } satisfies Wire, peer.id);
+            }
+            return next.sort((a, b) => a.seat - b.seat);
+          });
+        }
+        if (data.t === "action") {
+          const seat = seatByPeer.current.get(from);
+          if (seat == null || data.action.type === "deal") return;
+          if ("seat" in data.action && data.action.seat !== seat) return;
+          applyHost(data.action);
+        }
+      } else {
+        if (data.t === "sync") {
+          setView(data.view);
+          setSelectedId(null);
+        }
+        if (data.t === "roster") setRoster(data.seats.map((s) => ({ id: s.id, name: s.name, seat: s.seat })));
+      }
+    });
+  }, [p2p, role, name, applyHost]);
+
+  useEffect(() => {
+    if (role !== "guest" || !p2p.joined) return;
+    const timer = window.setTimeout(() => {
+      p2p.send({ t: "hello", name } satisfies Wire);
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [role, p2p, name, p2p.joined, connected.length]);
+
+  useEffect(() => {
+    if (role !== "host" || !match) return;
+    let raf = 0;
+    const loop = (now: number) => {
+      const cur = matchRef.current;
+      if (cur) {
+        const phase = cur.phase;
+        if (phase.t === "claims" && now >= phase.deadline && phase.humanSeats[0] != null) {
+          applyHost({ type: "pass", seat: phase.humanSeats[0] });
+        } else if (phase.t === "draw" && now >= phase.thinkUntil) {
+          applyHost({ type: "draw", seat: phase.seat });
+        } else if (
+          phase.t === "discard" &&
+          cur.players[phase.seat].kind === "ai" &&
+          now >= phase.thinkUntil
+        ) {
+          const action = pickAiAction(cur, phase.seat);
+          if (action) applyHost(action);
+        }
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [role, match, applyHost]);
+
+  function deal(fillHouse: boolean) {
+    unlockAudio();
+    const extras = [1, 2, 3].map((s) => {
+      const seat = s as Seat;
+      const guest = roster.find((r) => r.seat === seat);
+      if (guest) return { id: guest.id, name: guest.name, kind: "remote" as const };
+      return {
+        id: `ai-${seat}`,
+        name: HOUSE_NAMES[seat - 1],
+        kind: fillHouse || true ? ("ai" as const) : ("ai" as const),
+      };
+    });
+    const now = performance.now();
+    const dealt = reduce(
+      createMatch({ seed: (Date.now() ^ (Math.random() * 0xffff)) >>> 0, humanName: name, now, extras }),
+      { type: "deal" },
+      now,
+    );
+    matchRef.current = dealt;
+    setMatch(dealt);
+    pushViews(dealt);
+  }
+
+  const guestAction = (action: ClientAction) => {
+    p2p.send({ t: "action", action } satisfies Wire);
+  };
+
+  const seats = useMemo(() => {
+    const names: string[] = [name, "—", "—", "—"];
+    names[0] = role === "host" ? name : names[0];
+    for (const r of roster) names[r.seat] = r.name;
+    if (role === "guest") names[0] = roster.find((r) => r.seat === 0)?.name ?? "Host";
+    return names;
+  }, [roster, name, role]);
+
+  if (!view) {
+    return (
+      <div className="wait-room">
+        <p className="lobby-kicker">Table {code}</p>
+        <h1 className="lobby-title">Four chairs</h1>
+        <p className="lobby-lede">
+          {role === "host"
+            ? "Share the code. Empty chairs become house players when you deal."
+            : p2p.joined
+              ? "Waiting for the host to deal."
+              : "Finding the table…"}
+        </p>
+        <div className="code-pill">
+          <span className="tabular-nums">{code}</span>
+          {role === "host" ? (
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Copy table code"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(code);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 1200);
+                } catch {
+                  /* ignore */
+                }
+              }}
+            >
+              {copied ? <Check size={16} /> : <Copy size={16} />}
+            </button>
+          ) : null}
+        </div>
+        <ul className="chair-list">
+          {seats.map((n, i) => (
+            <li key={i}>
+              <span className="chair-wind">{["Mano", "South", "West", "North"][i]}</span>
+              <span>{n}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="muted-note">
+          {connected.length} connected · {p2p.peers.filter((p) => p.connectionState === "failed").length} failed
+        </p>
+        <div className="lobby-actions">
+          {role === "host" ? (
+            <Button size="lg" onClick={() => deal(true)}>
+              Deal — fill empty chairs
+            </Button>
+          ) : null}
+          <Button variant="ghost" onClick={onLeave}>
+            Leave
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <MahjongTable
+      view={view}
+      selectedId={selectedId}
+      onSelect={setSelectedId}
+      onAction={role === "host" ? applyHost : guestAction}
+      onLeave={onLeave}
+      onHelp={onHelp}
+      muted={muted}
+      onToggleMute={onToggleMute}
+    />
+  );
+}

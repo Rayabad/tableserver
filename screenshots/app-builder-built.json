@@ -1,0 +1,38 @@
+{
+  "url": "http://127.0.0.1:8081/",
+  "viewports": {
+    "desktop": {
+      "width": 1280,
+      "height": 800,
+      "status": 200,
+      "title": "Mesa",
+      "hasCanvas": false,
+      "bodyTextLen": 247,
+      "bodyTextHash": "8006a2add28f1324c1484d0a2a7b12db0b734766986f16d9692c8ad062a77a41",
+      "bodyTextPrefix": "FILIPINO MAHJONG PARLOR Mesa Sixteen tiles. Five bahay and a pai",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-built.png"
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844,
+      "status": 200,
+      "title": "Mesa",
+      "hasCanvas": false,
+      "bodyTextLen": 247,
+      "bodyTextHash": "8006a2add28f1324c1484d0a2a7b12db0b734766986f16d9692c8ad062a77a41",
+      "bodyTextPrefix": "FILIPINO MAHJONG PARLOR Mesa Sixteen tiles. Five bahay and a pai",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-built-mobile.png"
+    }
+  },
+  "brandWarnings": [],
+  "authWarnings": [],
+  "verdictFile": "/workspace/screenshots/app-builder-built.json",
+  "divergesFromBaseline": false,
+  "baselineReasons": []
+}
