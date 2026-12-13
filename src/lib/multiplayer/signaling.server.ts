@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 import type { PeerRow, RtcPollResponse, SignalRow } from "./p2p";
+import { handleSignalingMysql, mysqlConfigured } from "./signaling-mysql.server";
 
 const ID = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
 const signalSchema = z.object({
@@ -128,6 +129,7 @@ async function handlePost(request: Request): Promise<Response> {
 }
 
 export async function handleSignaling(request: Request): Promise<Response> {
+  if (mysqlConfigured()) return handleSignalingMysql(request);
   try {
     if (request.method === "GET") return handleGet(new URL(request.url));
     if (request.method === "POST") return await handlePost(request);
