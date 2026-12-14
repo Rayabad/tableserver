@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { TileFace } from "@/components/mahjong/tile";
 import { atlasTexture, drawTileFace3D, ensureAtlas } from "@/components/mahjong/tile-face-3d";
 import { PlayerAvatar, type Reaction } from "@/components/mahjong/avatar";
+import { PortraitFace } from "@/components/mahjong/portrait-face";
 import type { ClientView, Seat, Tile } from "@/lib/mahjong/types";
 import { HAND_SHIFT_X, HAND_SPACING, WALL_SCALE, discardSlot, handScale, WALL_STACKS, handAlong, wallTile, type WallSide } from "@/components/mahjong/table-coords";
 import { COUNT_HOP, COUNT_LEAP, COUNT_LEVITATE, bonusStackAt, breakPoint, buildCount, buildDeal, buildFlowers, laidSlot, standYawFor, type CountPlan, type DealSpec, type FlowerSpec } from "@/components/mahjong/deal-anim";
@@ -1268,10 +1269,18 @@ export function Table3D({
             <Html key={`pt-${w}`} position={PORTRAIT_POS[w]} center distanceFactor={w === "north" ? 11.25 : 9.45} zIndexRange={[10, 0]}>
               <div className={`portrait3d is-${w}${castWhere === w ? " casting" : ""}${turnWhere === w ? " turn" : ""}`}>
                 {turnWhere === w ? turnSparks : null}
-                <img src={`/portraits/${w}.png`} alt={p.name} draggable={false} />
+                <PortraitFace where={w} src={`/portraits/${w}.png`} alt={p.name} talking={r.talking} mood={r.mood} gaze={throwing ? "pile" : turnWhere && turnWhere !== w ? turnWhere : "pile"} />
                 <i className="cast-orb a" />
                 <i className="cast-orb b" />
+                {r.say ? (
+                  <span key={r.say.id} className="av-say portrait-say" aria-live="polite">
+                    {r.say.text}
+                  </span>
+                ) : null}
                 <span className="portrait3d-plate">
+                  <span className="portrait3d-av">
+                    <PlayerAvatar name={p.name} mood={r.mood} talking={r.talking} size={46} />
+                  </span>
                   <b>{p.name}</b>
                   <span>
                     {WIND_NAME[w]} • {p.chips} chips

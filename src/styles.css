@@ -1084,3 +1084,57 @@
 
 .chow-option.chow-warn { box-shadow: 0 0 0 2px rgba(255, 150, 60, .85); }
 .chow-option:hover { box-shadow: 0 0 0 2px #ffe28a; }
+
+/* Painted portraits: call bubbles ("Pong!") over the head and a small mood avatar on the name tag. */
+.portrait3d .portrait-say { top: 6%; bottom: auto; margin: 0; font-size: 22px; padding: 8px 14px; border-radius: 12px; z-index: 6; }
+.portrait3d .portrait3d-av { display: block; margin-bottom: 2px; font-size: 1em; opacity: 1; }
+
+/* Living portraits: blink, wink, and a flapping cartoon mouth while talking. */
+.pface { position: relative; display: block; transform-origin: 50% 100%; }
+.pface svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.pface.talking { animation: pface-bob .46s ease-in-out infinite alternate; }
+@keyframes pface-bob { from { transform: rotate(-.5deg) translateY(0); } to { transform: rotate(.6deg) translateY(-1.5px); } }
+.pface .lid { transform-box: fill-box; transform-origin: 50% 0; transform: scaleY(0); }
+.pface .lid.blink { animation: lid-blink var(--bd, 4.6s) infinite var(--bdel, 0s); }
+.pface .lid.wink { animation: lid-wink .75s ease-in-out 1; }
+@keyframes lid-blink { 0%, 93%, 100% { transform: scaleY(0); } 95.5%, 97% { transform: scaleY(1); } }
+@keyframes lid-wink { 0% { transform: scaleY(0); } 25%, 70% { transform: scaleY(1); } 100% { transform: scaleY(0); } }
+.pface .mouth, .pface .mouth-cover { opacity: 0; }
+.pface .mouth { transform-box: fill-box; transform-origin: 50% 0; transform: scaleY(.15); }
+.pface.talking .mouth-cover { opacity: 1; }
+.pface.talking .mouth { opacity: 1; animation: mouth-talk .52s ease-in-out infinite; }
+@keyframes mouth-talk {
+  0% { transform: scale(1, .15); } 18% { transform: scale(.92, 1); } 40% { transform: scale(1.05, .42); }
+  62% { transform: scale(.82, .85); } 82% { transform: scale(1, .25); } 100% { transform: scale(1, .15); }
+}
+@media (prefers-reduced-motion: reduce) { .pface.talking, .pface .mouth, .pface .lid.blink { animation: none; } }
+
+/* Living portraits, part 2: head turns toward the action, hands fidget and gesture, gentle breathing. */
+.pface:not(.talking) { animation: pface-breathe 4.2s ease-in-out infinite alternate; }
+@keyframes pface-breathe { from { transform: scale(1, 1); } to { transform: scale(1.004, 1.007); } }
+.pface .pf-head, .pface .pf-hand, .pface .pf-head-in, .pface .pf-hand-in, .pface .pf-bg { position: absolute; inset: 0; display: block; pointer-events: none; }
+.pface .pf-head { transition: transform .75s cubic-bezier(.3,.7,.3,1); }
+.pface .pf-bg { background-repeat: no-repeat; }
+.pface .pf-head-in { animation: head-idle 5.5s ease-in-out infinite alternate; }
+@keyframes head-idle { from { transform: rotate(-.9deg) translateY(0); } to { transform: rotate(1deg) translateY(-.25%); } }
+.pface.talking .pf-head-in { animation: head-talk .6s ease-in-out infinite alternate; }
+@keyframes head-talk { from { transform: rotate(-1.6deg) translateY(.15%); } to { transform: rotate(1.8deg) translateY(-.35%); } }
+.pface .pf-hand-in { background-repeat: no-repeat; animation: hand-fidget var(--hd, 3.4s) ease-in-out infinite var(--hdel, 0s); }
+@keyframes hand-fidget {
+  0%, 55%, 100% { transform: translate(0, 0) rotate(0); }
+  62% { transform: translate(.3%, -.9%) rotate(-1.2deg); }
+  68% { transform: translate(0, 0) rotate(0); }
+  74% { transform: translate(.3%, -.8%) rotate(1deg); }
+  80% { transform: translate(0, 0) rotate(0); }
+}
+.pface.talking .pf-hand-in { animation: hand-gesture .9s ease-in-out infinite alternate var(--hdel, 0s); }
+.pface.talking .pf-hand.h1 .pf-hand-in { animation-duration: 1.1s; animation-delay: .25s; }
+@keyframes hand-gesture {
+  from { transform: translate(-.6%, 0) rotate(1.5deg); }
+  to { transform: translate(.9%, -2.4%) rotate(-3deg) scale(1.025); }
+}
+.pface.hyped .pf-hand-in { animation-duration: .45s; }
+@media (prefers-reduced-motion: reduce) {
+  .pface, .pface .pf-head-in, .pface .pf-hand-in { animation: none !important; }
+  .pface .pf-head { transition: none; }
+}
