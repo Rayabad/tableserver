@@ -50,11 +50,14 @@ function SeatRack({
   seat,
   where,
   reaction,
+  showFlowers = true,
 }: {
   view: ClientView;
   seat: Seat;
   where: "north" | "east" | "west";
   reaction: Reaction;
+  /** False until the flower phase has laid them. */
+  showFlowers?: boolean;
 }) {
   const p = view.players[seat];
   const active =
@@ -98,7 +101,7 @@ function SeatRack({
           <span className="hand-count tabular-nums">{p.handCount} tiles</span>
         )}
       </div>
-      {p.flowers.length ? (
+      {p.flowers.length && showFlowers ? (
         <div className="flower-row">
           {p.flowers.map((t) => (
             <MahjongTile key={t.id} tile={t} size="tiny" />
@@ -284,10 +287,6 @@ export function MahjongTable({
     window.setTimeout(() => setJustIn(null), 1200);
   };
   // Discard help: the best tiles to throw glow and jump while you decide.
-  const hints = useMemo(
-    () => (yourTurnDiscard && !drawFly && yours ? discardHints(view.hand, yours.melds) : []),
-    [yourTurnDiscard, drawFly, view.hand, yours],
-  );
   // Your own arrangement: drag tiles to lay the hand out your way (5,6,7 6,7,8 ...). Until you do, it stays sorted.
   const [arrangement, setArrangement] = useState<string[] | null>(null);
   useEffect(() => setArrangement(null), [view.round]);
@@ -308,6 +307,18 @@ export function MahjongTable({
   const arrangedRef = useRef(arranged);
   arrangedRef.current = arranged;
   const houses = useMemo(() => findHouses(arranged), [arranged]);
+  // Tiles already sitting in a complete set never jump: if a hinted kind has a spare copy outside a set, that copy jumps instead.
+  const hints = useMemo(() => {
+    if (!yourTurnDiscard || drawFly || !yours) return [];
+    const kindOf = new Map(view.hand.map((t) => [t.id, t.kind]));
+    const out: ReturnType<typeof discardHints> = [];
+    for (const h of discardHints(view.hand, yours.melds)) {
+      const kind = kindOf.get(h.id);
+      const free = view.hand.find((t) => t.kind === kind && !houses.ids.has(t.id));
+      if (free) out.push({ ...h, id: free.id });
+    }
+    return out;
+  }, [yourTurnDiscard, drawFly, view.hand, yours, houses]);
   const rackRef = useRef<HTMLDivElement>(null);
   const suppressClick = useRef(false);
   const [drag, setDrag] = useState<{ id: string; dx: number; dy: number; target: number } | null>(null);
@@ -534,9 +545,9 @@ export function MahjongTable({
           </div>
         ) : null}
         {mode3d ? null : (<>
-        <SeatRack view={view} seat={byRel.north} where="north" reaction={moods[byRel.north]} />
-        <SeatRack view={view} seat={byRel.west} where="west" reaction={moods[byRel.west]} />
-        <SeatRack view={view} seat={byRel.east} where="east" reaction={moods[byRel.east]} />
+        <SeatRack view={view} seat={byRel.north} where="north" reaction={moods[byRel.north]} showFlowers={stage === "ready"} />
+        <SeatRack view={view} seat={byRel.west} where="west" reaction={moods[byRel.west]} showFlowers={stage === "ready"} />
+        <SeatRack view={view} seat={byRel.east} where="east" reaction={moods[byRel.east]} showFlowers={stage === "ready"} />
 
         <div className="felt-center">
           <div className="discard-grid">
@@ -588,14 +599,14 @@ export function MahjongTable({
             </p>
             <p className="chips-line tabular-nums">{yours.chips} chips</p>
           </div>
-          {yours.flowers.length ? (
+          {yours.flowers.length && stage === "ready" ? (
             <div className="flower-row mine">
               {yours.flowers.map((t) => (
                 <MahjongTile key={t.id} tile={t} size="tiny" />
               ))}
             </div>
           ) : (
-            <p className="muted-note">No flowers</p>
+            <p className="muted-note">{stage === "ready" ? "No flowers" : ""}</p>
           )}
         </div>
 

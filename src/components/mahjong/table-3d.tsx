@@ -826,9 +826,6 @@ function BreakMarker({ pos, dir }: { pos: [number, number, number]; dir: [number
           <coneGeometry args={[0.26, 0.55, 4]} />
           <meshBasicMaterial color="#ffcf4d" toneMapped={false} depthTest={false} />
         </mesh>
-        <Html position={[0, 0.5, 0]} center distanceFactor={9} zIndexRange={[10, 0]} style={{ pointerEvents: "none" }}>
-          <span className="break-tag">Break</span>
-        </Html>
       </group>
     </group>
   );
