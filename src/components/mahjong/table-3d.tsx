@@ -16,6 +16,12 @@ const RIG_PACKS: Partial<Record<"north" | "west" | "east", string>> = { north: "
 const SEAT_X = { west: -1, north: 0, east: 1, south: 0 } as const;
 /** Where a character at seat `w` looks, as -1..1 sideways and down: at the discard pile, or at another player. */
 function rigLook(w: "north" | "west" | "east", at: "pile" | "north" | "west" | "east" | "south") {
+  // Danny is drawn in profile already facing the table, so he only turns to face the viewer when he looks at you (south).
+  if (w === "east" || w === "west") {
+    if (at === "pile") return { x: -0.05, y: 0.3 };
+    if (at === "south") return { x: 0.9, y: 0.5 };
+    return { x: -0.3, y: 0.1 };
+  }
   if (at === "pile") return { x: -SEAT_X[w] * 0.6, y: 0.3 };
   return { x: Math.sign(SEAT_X[at] - SEAT_X[w]) * 0.9, y: at === "south" ? 0.8 : 0.1 };
 }

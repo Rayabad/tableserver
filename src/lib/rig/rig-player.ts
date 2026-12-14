@@ -34,7 +34,7 @@ export type RigInput = {
 };
 
 /** Bump when the character art changes: the files are cached for a week, so the new version name makes browsers fetch them again. */
-const PACK_V = "v=17";
+const PACK_V = "v=19";
 const GRID = 22;
 const ease = (t: number) => t * t * (3 - 2 * t);
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;

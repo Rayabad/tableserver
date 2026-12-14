@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ClientView, Seat } from "@/lib/mahjong/types";
 import { isMuted } from "@/lib/mahjong/audio";
+import { labelKind } from "@/lib/mahjong/tiles";
 
 /**
  * Cartoon player avatars. Each face is drawn from SVG shapes; its skin, hair,
@@ -203,8 +204,18 @@ export function useSeatMoods(view: ClientView): Record<number, Reaction> {
 
   useEffect(() => {
     if (view.discards.length > prevDiscards.current) {
-      const from = view.discards[view.discards.length - 1].from;
-      flash(from, { talking: true }, TALK_MS);
+      const last = view.discards[view.discards.length - 1];
+      const from = last.from;
+      // Every discard is called out in a balloon, like a real table ("Three dots", "Red dragon"); the mouth moves briefly.
+      say(from, labelKind(last.tile.kind));
+      setMoods((cur) => cur.map((r, i) => (i === from ? { ...r, talking: true } : r)));
+      const tk = tokens.current[from];
+      timers.current.push(
+        window.setTimeout(() => {
+          if (tokens.current[from] !== tk) return;
+          setMoods((cur) => cur.map((r, i) => (i === from ? { ...r, talking: false } : r)));
+        }, TALK_MS),
+      );
     }
     prevDiscards.current = view.discards.length;
 
