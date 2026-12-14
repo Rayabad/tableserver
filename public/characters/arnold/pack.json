@@ -1,0 +1,35 @@
+{
+ "name": "Arnold",
+ "image_w": 832,
+ "image_h": 792,
+ "ext": "webp",
+ "patches": [
+  "closed",
+  "wink",
+  "ah",
+  "oh",
+  "ee",
+  "laugh",
+  "sad"
+ ],
+ "poses": [
+  "left",
+  "right",
+  "down",
+  "win"
+ ],
+ "gestures": [
+  "speak",
+  "point",
+  "cheer",
+  "reach",
+  "push",
+  "tap"
+ ],
+ "pivot": [
+  410,
+  355
+ ],
+ "head_full_y": 260,
+ "head_zero_y": 390
+}

@@ -1138,3 +1138,16 @@
   .pface, .pface .pf-head-in, .pface .pf-hand-in { animation: none !important; }
   .pface .pf-head { transition: none; }
 }
+
+/* Rigged characters (Pixi engine) */
+.rig-portrait { display: block; width: 370px; }
+.rig-portrait canvas { filter: drop-shadow(0 6px 10px rgba(0,0,0,.45)); }
+
+.portrait3d.is-rig { width: 470px; }
+.rig-portrait { width: 470px; }
+.portrait3d.is-rig .portrait3d-plate { top: 83%; left: 50%; }
+
+.portrait3d.is-east.is-rig { width: 380px; }
+.portrait3d.is-east.is-rig .portrait3d-plate { top: 76%; }
+.portrait3d.is-west.is-rig { width: 380px; }
+.portrait3d.is-west.is-rig .portrait3d-plate { top: 76%; }

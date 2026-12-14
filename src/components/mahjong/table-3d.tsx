@@ -9,6 +9,16 @@ import { TileFace } from "@/components/mahjong/tile";
 import { atlasTexture, drawTileFace3D, ensureAtlas } from "@/components/mahjong/tile-face-3d";
 import { PlayerAvatar, type Reaction } from "@/components/mahjong/avatar";
 import { PortraitFace } from "@/components/mahjong/portrait-face";
+import { RigPortrait } from "@/components/mahjong/rig-portrait";
+
+/** Seats whose character is a rigged pack (see public/characters). The rest use the older painted portraits. */
+const RIG_PACKS: Partial<Record<"north" | "west" | "east", string>> = { north: "/characters/arnold", east: "/characters/danny", west: "/characters/mendra" };
+const SEAT_X = { west: -1, north: 0, east: 1, south: 0 } as const;
+/** Where a character at seat `w` looks, as -1..1 sideways and down: at the discard pile, or at another player. */
+function rigLook(w: "north" | "west" | "east", at: "pile" | "north" | "west" | "east" | "south") {
+  if (at === "pile") return { x: -SEAT_X[w] * 0.6, y: 0.3 };
+  return { x: Math.sign(SEAT_X[at] - SEAT_X[w]) * 0.9, y: at === "south" ? 0.8 : 0.1 };
+}
 import type { ClientView, Seat, Tile } from "@/lib/mahjong/types";
 import { HAND_SHIFT_X, HAND_SPACING, WALL_SCALE, discardSlot, handScale, WALL_STACKS, handAlong, wallTile, type WallSide } from "@/components/mahjong/table-coords";
 import { COUNT_HOP, COUNT_LEAP, COUNT_LEVITATE, bonusStackAt, breakPoint, buildCount, buildDeal, buildFlowers, laidSlot, standYawFor, type CountPlan, type DealSpec, type FlowerSpec } from "@/components/mahjong/deal-anim";
@@ -1267,9 +1277,21 @@ export function Table3D({
         if (portraits && w !== "south") {
           return (
             <Html key={`pt-${w}`} position={PORTRAIT_POS[w]} center distanceFactor={w === "north" ? 11.25 : 9.45} zIndexRange={[10, 0]}>
-              <div className={`portrait3d is-${w}${castWhere === w ? " casting" : ""}${turnWhere === w ? " turn" : ""}`}>
+              <div className={`portrait3d is-${w}${RIG_PACKS[w] ? " is-rig" : ""}${castWhere === w ? " casting" : ""}${turnWhere === w ? " turn" : ""}`}>
                 {turnWhere === w ? turnSparks : null}
-                <PortraitFace where={w} src={`/portraits/${w}.png`} alt={p.name} talking={r.talking} mood={r.mood} gaze={throwing ? "pile" : turnWhere && turnWhere !== w ? turnWhere : "pile"} />
+                {RIG_PACKS[w] ? (
+                  <RigPortrait
+                    pack={RIG_PACKS[w]!}
+                    talking={r.talking}
+                    mood={r.mood}
+                    lookX={rigLook(w, throwing ? "pile" : turnWhere && turnWhere !== w ? turnWhere : "pile").x}
+                    lookY={rigLook(w, throwing ? "pile" : turnWhere && turnWhere !== w ? turnWhere : "pile").y}
+                    gesture={throwing && turnWhere === w ? "push" : undefined}
+                    gestureId={throwing ? [...throwing.id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7) : undefined}
+                  />
+                ) : (
+                  <PortraitFace where={w} src={`/portraits/${w}.png`} alt={p.name} talking={r.talking} mood={r.mood} gaze={throwing ? "pile" : turnWhere && turnWhere !== w ? turnWhere : "pile"} />
+                )}
                 <i className="cast-orb a" />
                 <i className="cast-orb b" />
                 {r.say ? (

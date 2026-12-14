@@ -144,4 +144,4 @@ export interface ClientView {
 export const SEAT_WIND = ["East", "South", "West", "North"] as const;
 export const SEAT_LABEL = ["Mano", "South", "West", "North"] as const;
 export const STARTING_CHIPS = 500;
-export const HOUSE_NAMES = ["Orlan", "Jun", "Liza"] as const;
+export const HOUSE_NAMES = ["Danny", "Arnold", "Mendra"] as const;
