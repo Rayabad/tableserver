@@ -36,6 +36,24 @@ export function pickDiscard(hand: Tile[], melds: MatchState["players"][0]["melds
   return best;
 }
 
+/** Discard help for you: the best tiles to throw, best first (one tile per kind, at most three kinds). */
+export function discardHints(hand: Tile[], melds: MatchState["players"][0]["melds"]): { id: string; best: boolean; jump: number }[] {
+  const seen = new Set<string>();
+  const scored: { id: string; q: number }[] = [];
+  for (const t of hand) {
+    if (seen.has(t.kind)) continue;
+    seen.add(t.kind);
+    const rest = hand.filter((x) => x.id !== t.id);
+    scored.push({ id: t.id, q: winningTiles(rest, melds).length * 80 + usefulness(rest) });
+  }
+  scored.sort((a, b) => b.q - a.q);
+  const top = scored[0]?.q ?? 0;
+  const low = scored[scored.length - 1]?.q ?? 0;
+  // jump: how far the tile hops, as a share of its own height. The least needed tile hops a full tile; the others in proportion.
+  const jumpOf = (q: number) => (top === low ? 1 : Math.max(0.25, (q - low) / (top - low)));
+  return scored.filter((s, i) => i < 3 && s.q >= top - 3).map((s) => ({ id: s.id, best: s.q === top, jump: jumpOf(s.q) }));
+}
+
 export function pickAiClaim(claims: Claim[], hand: Tile[]): Claim | null {
   const mj = claims.find((c) => c.kind === "mahjong");
   if (mj) return mj;

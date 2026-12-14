@@ -9,7 +9,7 @@ import { TileFace } from "@/components/mahjong/tile";
 import { atlasTexture, drawTileFace3D, ensureAtlas } from "@/components/mahjong/tile-face-3d";
 import { PlayerAvatar, type Reaction } from "@/components/mahjong/avatar";
 import type { ClientView, Seat, Tile } from "@/lib/mahjong/types";
-import { HAND_SHIFT_X, HAND_SPACING, WALL_SCALE, handScale, WALL_STACKS, handAlong, wallTile, type WallSide } from "@/components/mahjong/table-coords";
+import { HAND_SHIFT_X, HAND_SPACING, WALL_SCALE, discardSlot, handScale, WALL_STACKS, handAlong, wallTile, type WallSide } from "@/components/mahjong/table-coords";
 import { COUNT_HOP, COUNT_LEAP, COUNT_LEVITATE, bonusStackAt, breakPoint, buildCount, buildDeal, buildFlowers, laidSlot, standYawFor, type CountPlan, type DealSpec, type FlowerSpec } from "@/components/mahjong/deal-anim";
 
 /** Shared clock for the deal: `t0` is when it began (three.js seconds); `done` once it is over. */
@@ -577,6 +577,159 @@ function FlowerMarker({
   );
 }
 
+/** A house player's discard: the tile lifts from their rack, shows its face glowing in the air, then settles flat on the table. */
+const THROW_RISE = 0.6;
+const THROW_HOLD = 1.0;
+const THROW_FALL = 0.55;
+const DRAW_RISE = 1.4;
+const DRAW_HOLD = 3.0;
+const DRAW_INTO = 0.9;
+/** Your draw: the tile leaves the wall face down, turns over high above the table, shows itself for three seconds, then slides to your rack. */
+function DrawFly({ kind, from, onDone }: { kind: string; from: [number, number, number]; onDone: () => void }) {
+  const g = useRef<THREE.Group>(null);
+  const back = useRef<THREE.Group>(null);
+  const face = useRef<THREE.Group>(null);
+  const glow = useRef<THREE.Sprite>(null);
+  const t0 = useRef<number | null>(null);
+  const done = useRef(false);
+  const hover: [number, number, number] = [0, 2.5, 1.0];
+  const to: [number, number, number] = [SEAT_POS.south[0], 0.9, SEAT_POS.south[2] + 1.6];
+  useFrame((state) => {
+    const grp = g.current;
+    if (!grp || done.current) return;
+    if (t0.current == null) t0.current = state.clock.elapsedTime;
+    const el = state.clock.elapsedTime - t0.current;
+    const clamp = (u: number) => Math.min(1, Math.max(0, u));
+    let pos: [number, number, number];
+    let tilt: number;
+    let sc: number;
+    let glowOn: number;
+    let flip = 1;
+    let showFace = true;
+    if (el < DRAW_RISE) {
+      const u = clamp(el / DRAW_RISE);
+      const k = 1 - Math.pow(1 - u, 3);
+      pos = [
+        from[0] + (hover[0] - from[0]) * k,
+        from[1] + (hover[1] - from[1]) * k + Math.sin(Math.PI * k) * 0.7,
+        from[2] + (hover[2] - from[2]) * k,
+      ];
+      tilt = 0.95 * k;
+      sc = 1 + 1.1 * k;
+      glowOn = k * 0.8;
+      showFace = u > 0.5;
+      flip = Math.max(0.06, Math.abs(Math.cos(Math.PI * clamp((u - 0.35) / 0.3))));
+    } else if (el < DRAW_RISE + DRAW_HOLD) {
+      const h = el - DRAW_RISE;
+      pos = [hover[0] + Math.sin(h * 1.3) * 0.12, hover[1] + Math.sin(h * 2.6) * 0.1, hover[2]];
+      tilt = 0.95;
+      sc = 2.1;
+      glowOn = 0.8 + 0.2 * Math.sin(h * 7);
+    } else {
+      const u = clamp((el - DRAW_RISE - DRAW_HOLD) / DRAW_INTO);
+      const k = u * u * (3 - 2 * u);
+      pos = [hover[0] + (to[0] - hover[0]) * k, hover[1] + (to[1] - hover[1]) * k, hover[2] + (to[2] - hover[2]) * k];
+      tilt = 0.95 * (1 - k * 0.5);
+      sc = 2.1 - 1.0 * k;
+      glowOn = 1 - k;
+      if (u >= 1) {
+        done.current = true;
+        onDone();
+      }
+    }
+    grp.position.set(pos[0], pos[1], pos[2]);
+    grp.rotation.set(tilt, 0, 0);
+    grp.scale.set(sc * flip, sc, sc);
+    if (back.current) back.current.visible = !showFace;
+    if (face.current) face.current.visible = showFace;
+    if (glow.current) {
+      glow.current.scale.setScalar(1.2 + 1.6 * glowOn);
+      (glow.current.material as THREE.SpriteMaterial).opacity = 0.9 * glowOn;
+    }
+  });
+  return (
+    <group ref={g} position={[from[0], from[1], from[2]]}>
+      <group ref={back}>
+        <Tile3D kind={kind} faceUp={false} position={[0, 0, 0]} rotation={0} />
+      </group>
+      <group ref={face} visible={false}>
+        <Tile3D kind={kind} faceUp position={[0, 0, 0]} rotation={0} />
+      </group>
+      <sprite ref={glow} position={[0, 0.3, 0]}>
+        <spriteMaterial map={glowTex()} color="#ffe28a" blending={THREE.AdditiveBlending} transparent depthWrite={false} depthTest={false} />
+      </sprite>
+    </group>
+  );
+}
+
+function DiscardThrow({
+  kind,
+  from,
+  to,
+  onDone,
+}: {
+  kind: string;
+  from: [number, number, number];
+  to: [number, number, number];
+  onDone: () => void;
+}) {
+  const g = useRef<THREE.Group>(null);
+  const glow = useRef<THREE.Sprite>(null);
+  const t0 = useRef<number | null>(null);
+  const done = useRef(false);
+  const hover: [number, number, number] = [from[0] * 0.3 + to[0] * 0.2, 2.1, from[2] * 0.3 + to[2] * 0.2 + 0.3];
+  useFrame((state) => {
+    const grp = g.current;
+    if (!grp || done.current) return;
+    if (t0.current == null) t0.current = state.clock.elapsedTime;
+    const el = state.clock.elapsedTime - t0.current;
+    const ease = (u: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, u)), 3);
+    let pos: [number, number, number];
+    let tilt: number;
+    let sc: number;
+    let glowOn: number;
+    if (el < THROW_RISE) {
+      const k = ease(el / THROW_RISE);
+      pos = [from[0] + (hover[0] - from[0]) * k, from[1] + 0.5 + (hover[1] - from[1] - 0.5) * k, from[2] + (hover[2] - from[2]) * k];
+      tilt = 0.95 * k;
+      sc = 1 + 0.75 * k;
+      glowOn = k;
+    } else if (el < THROW_RISE + THROW_HOLD) {
+      const h = el - THROW_RISE;
+      pos = [hover[0], hover[1] + Math.sin(h * 5) * 0.06, hover[2]];
+      tilt = 0.95;
+      sc = 1.75;
+      glowOn = 0.75 + 0.25 * Math.sin(h * 9);
+    } else {
+      const u = (el - THROW_RISE - THROW_HOLD) / THROW_FALL;
+      const k = u * u * (3 - 2 * u);
+      pos = [hover[0] + (to[0] - hover[0]) * k, hover[1] + (to[1] - hover[1]) * k, hover[2] + (to[2] - hover[2]) * k];
+      tilt = 0.95 * (1 - k);
+      sc = 1.75 - 0.75 * k;
+      glowOn = 1 - k;
+      if (u >= 1) {
+        done.current = true;
+        onDone();
+      }
+    }
+    grp.position.set(pos[0], pos[1], pos[2]);
+    grp.rotation.set(tilt, 0, 0);
+    grp.scale.setScalar(sc);
+    if (glow.current) {
+      glow.current.scale.setScalar(1.2 + 1.4 * glowOn);
+      (glow.current.material as THREE.SpriteMaterial).opacity = 0.9 * glowOn;
+    }
+  });
+  return (
+    <group ref={g} position={[from[0], from[1] + 0.5, from[2]]}>
+      <Tile3D kind={kind} faceUp position={[0, 0, 0]} rotation={0} />
+      <sprite ref={glow} position={[0, 0.3, 0]}>
+        <spriteMaterial map={glowTex()} color="#ffe28a" blending={THREE.AdditiveBlending} transparent depthWrite={false} depthTest={false} />
+      </sprite>
+    </group>
+  );
+}
+
 /** The break: a gold bar laid across the top of the wall where the draw wall begins, with a bobbing arrow and a small label. */
 function BreakMarker({ pos, dir }: { pos: [number, number, number]; dir: [number, number, number] }) {
   const arrow = useRef<THREE.Group>(null);
@@ -696,6 +849,8 @@ export function Table3D({
   counting = false,
   flowering = false,
   castWhere = null,
+  drawFly = null,
+  onDrawFlyDone,
 }: {
   view: ClientView;
   seatOf: Record<"south" | "north" | "west" | "east", Seat>;
@@ -712,6 +867,9 @@ export function Table3D({
   /** True while flowers are laid at each player's left and replacements are summoned from the flower wall. */
   flowering?: boolean;
   /** The seat whose avatar is casting the current pile. */
+  /** Your freshly drawn tile: it flies from the wall over the table, shows its face, then heads to your rack. */
+  drawFly?: { id: string; kind: string } | null;
+  onDrawFlyDone?: () => void;
   castWhere?: "south" | "north" | "west" | "east" | null;
 }) {
   const dealClock = useRef<DealClock>({ t0: 0, on: false, done: false, round: -1 });
@@ -794,8 +952,31 @@ export function Table3D({
     );
   };
 
+  // A house player's newest discard flies up, glows, then settles on the table.
+  const [throwing, setThrowing] = useState<{ id: string; kind: string; from: [number, number, number]; to: [number, number, number] } | null>(null);
+  const lastDiscardId = useRef<string | null>(null);
+  useEffect(() => {
+    const n = view.discards.length;
+    const newest = n ? view.discards[n - 1] : null;
+    if (!newest) {
+      lastDiscardId.current = null;
+      setThrowing(null);
+      return;
+    }
+    if (newest.tile.id === lastDiscardId.current) return;
+    const first = lastDiscardId.current === null && n > 1;
+    lastDiscardId.current = newest.tile.id;
+    if (first || newest.from === view.you || !handsReady || dealing) return;
+    const where = (["south", "north", "west", "east"] as const).find((w) => seatOf[w] === newest.from);
+    if (!where) return;
+    const sp = SEAT_POS[where];
+    setThrowing({ id: newest.tile.id, kind: newest.tile.kind, from: [sp[0], TILE_Y, sp[2]], to: discardSlot(n - 1) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view.discards.length, view.round]);
+
   // Discards on the felt, in rows of nine.
   const discards = view.discards.map((d, i) => {
+    if (throwing && throwing.id === d.tile.id) return null;
     const row = Math.floor(i / 9);
     const col = i % 9;
     return (
@@ -810,6 +991,17 @@ export function Table3D({
   });
 
   const seats = ["south", "north", "west", "east"] as const;
+  // Whose turn it is: the seat that must draw or discard glows with a little magic.
+  const turnSeat = view.phase.t === "draw" || view.phase.t === "discard" ? view.phase.seat : null;
+  const turnWhere = turnSeat === null ? null : (seats.find((w) => seatOf[w] === turnSeat) ?? null);
+  const turnSparks = (
+    <>
+      <i className="turn-aura" />
+      <i className="turn-spark a" />
+      <i className="turn-spark b" />
+      <i className="turn-spark c" />
+    </>
+  );
   const showTiles = view.phase.t !== "idle";
   const handsVisible = showTiles && handsReady;
 
@@ -944,6 +1136,15 @@ export function Table3D({
             />
           ) : null}
           {handsVisible && discards}
+          {drawFly ? (
+            <DrawFly
+              key={`df-${drawFly.id}`}
+              kind={drawFly.kind}
+              from={breakAt ? [breakAt.pos[0], breakAt.pos[1] + 0.3, breakAt.pos[2]] : [0, 1, -3]}
+              onDone={() => onDrawFlyDone?.()}
+            />
+          ) : null}
+          {throwing ? <DiscardThrow key={`dt-${throwing.id}`} kind={throwing.kind} from={throwing.from} to={throwing.to} onDone={() => setThrowing(null)} /> : null}
           {showTiles && wallNodes}
           {showTiles && !counting && breakAt ? <BreakMarker key={`bk-${view.round}`} pos={breakAt.pos} dir={breakAt.dir} /> : null}
         </group>
@@ -955,7 +1156,8 @@ export function Table3D({
         if (portraits && w !== "south") {
           return (
             <Html key={`pt-${w}`} position={PORTRAIT_POS[w]} center distanceFactor={w === "north" ? 11.25 : 9.45} zIndexRange={[10, 0]}>
-              <div className={`portrait3d is-${w}${castWhere === w ? " casting" : ""}`}>
+              <div className={`portrait3d is-${w}${castWhere === w ? " casting" : ""}${turnWhere === w ? " turn" : ""}`}>
+                {turnWhere === w ? turnSparks : null}
                 <img src={`/portraits/${w}.png`} alt={p.name} draggable={false} />
                 <i className="cast-orb a" />
                 <i className="cast-orb b" />
@@ -971,7 +1173,8 @@ export function Table3D({
         }
         return (
           <Html key={`av-${w}`} position={AVATAR_POS[w]} center distanceFactor={6.5} zIndexRange={[10, 0]}>
-            <div className={`av3d${castWhere === w ? " casting" : ""}`}>
+            <div className={`av3d${castWhere === w ? " casting" : ""}${turnWhere === w ? " turn" : ""}`}>
+              {turnWhere === w ? turnSparks : null}
               <PlayerAvatar name={p.name} mood={r.mood} talking={r.talking} size={60} say={r.say} />
               <span className="av3d-name">
                 {p.name} · {p.chips}

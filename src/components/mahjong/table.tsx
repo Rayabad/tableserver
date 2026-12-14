@@ -10,6 +10,7 @@ import { RISE_TOTAL_MS, Table3D } from "@/components/mahjong/table-3d";
 import { Button } from "@/components/ui/button";
 import { MahjongTile } from "@/components/mahjong/tile";
 import { labelKind } from "@/lib/mahjong/tiles";
+import { discardHints } from "@/lib/mahjong/ai";
 import type { ClaimKind, ClientAction, ClientView, Seat } from "@/lib/mahjong/types";
 import { SEAT_WIND } from "@/lib/mahjong/types";
 import { cn } from "@/lib/utils";
@@ -28,7 +29,7 @@ function phaseCopy(view: ClientView): string {
   if (p.t === "idle") return "Waiting to deal";
   if (p.t === "draw") {
     const name = view.players[p.seat]?.name ?? "Player";
-    return p.seat === view.you ? "Draw a tile" : `${name} draws`;
+    return p.seat === view.you ? "Bunot: draw a tile" : `${name} draws`;
   }
   if (p.t === "discard") {
     const name = view.players[p.seat]?.name ?? "Player";
@@ -253,7 +254,41 @@ export function MahjongTable({
   }, [stage]);
 
   // Remember where a tile started so its landing can slide from there.
+  const [drawFly, setDrawFly] = useState<{ id: string; kind: string } | null>(null);
+  const [justIn, setJustIn] = useState<string | null>(null);
+  const handBeforeDraw = useRef<string[] | null>(null);
+  useEffect(() => {
+    if (yourTurnDraw) {
+      handBeforeDraw.current = view.hand.map((t) => t.id);
+      return;
+    }
+    const before = handBeforeDraw.current;
+    handBeforeDraw.current = null;
+    if (yourTurnDiscard && before) {
+      const fresh = view.hand.find((t) => !before.includes(t.id));
+      if (fresh && mode3d && stage === "ready") setDrawFly({ id: fresh.id, kind: fresh.kind });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [yourTurnDraw, yourTurnDiscard, view.hand]);
+  // Safety: never leave the drawn tile hidden if the 3D table goes away mid-flight.
+  useEffect(() => {
+    if (!drawFly) return;
+    const id = window.setTimeout(() => setDrawFly(null), 7000);
+    return () => window.clearTimeout(id);
+  }, [drawFly]);
+  const finishDrawFly = () => {
+    if (!drawFly) return;
+    setJustIn(drawFly.id);
+    setDrawFly(null);
+    window.setTimeout(() => setJustIn(null), 1200);
+  };
+  // Discard help: the best tiles to throw glow and jump while you decide.
+  const hints = useMemo(
+    () => (yourTurnDiscard && !drawFly && yours ? discardHints(view.hand, yours.melds) : []),
+    [yourTurnDiscard, drawFly, view.hand, yours],
+  );
   const doDiscard = (id: string) => {
+    if (drawFly) return;
     const el = document.querySelector<HTMLElement>(`[data-tile-id="${id}"]`);
     rememberFlight(id, el);
     onAction({ type: "discard", seat: you, tileId: id });
@@ -414,6 +449,8 @@ export function MahjongTable({
               flowering={stage === "flowers"}
               counting={stage === "counting"}
               castWhere={castWhere}
+              drawFly={drawFly}
+              onDrawFlyDone={finishDrawFly}
             />
             {stage === "choosing" || stage === "dealing" || stage === "counting" || stage === "flowers" ? (
               <button type="button" className="mode-toggle deal-skip" onClick={() => setStage("ready")}>
@@ -467,7 +504,7 @@ export function MahjongTable({
 
       <div className={cn("player-panel", mode3d && "is-3d-bar")}>
         <div className="player-meta">
-          <div className="seat-id">
+          <div className={cn("seat-id", (yourTurnDraw || yourTurnDiscard) && "is-turn")}>
             <PlayerAvatar name={yours.name} mood={moods[you].mood} talking={moods[you].talking} size={52} say={moods[you].say} />
           </div>
           <div>
@@ -516,7 +553,15 @@ export function MahjongTable({
               size="hand"
               dataId={t.id}
               selected={selectedId === t.id}
+              style={hints.find((h) => h.id === t.id) ? ({ "--jr": hints.find((h) => h.id === t.id)!.jump } as React.CSSProperties) : undefined}
+              className={cn(
+                hints.some((h) => h.id === t.id) && "tile-hint",
+                hints.some((h) => h.id === t.id && h.best) && "best",
+                drawFly?.id === t.id && "invisible",
+                justIn === t.id && "tile-pop",
+              )}
               onClick={() => {
+                if (drawFly) return;
                 if (!yourTurnDiscard) {
                   onSelect(selectedId === t.id ? null : t.id);
                   return;
@@ -531,8 +576,8 @@ export function MahjongTable({
 
         <div className="call-bar">
           {yourTurnDraw ? (
-            <Button size="lg" onClick={() => onAction({ type: "draw", seat: you })}>
-              Draw
+            <Button size="lg" className="claim-blink" onClick={() => onAction({ type: "draw", seat: you })}>
+              Bunot (draw)
             </Button>
           ) : null}
           {yourTurnDiscard ? (
@@ -543,6 +588,9 @@ export function MahjongTable({
             >
               Discard
             </Button>
+          ) : null}
+          {yourTurnDiscard && hints.length ? (
+            <span className="discard-hint">Glowing tiles are the smartest discards</span>
           ) : null}
           {view.canSecretKong.map((kind) => (
             <Button
@@ -555,7 +603,7 @@ export function MahjongTable({
           ))}
           {claiming || has("mahjong") || mode3d ? (
             <div className="claim-group">
-              <Button variant="claim" disabled={!has("chow")} onClick={() => {
+              <Button variant="claim" className={cn(claiming && has("chow") && "claim-blink")} disabled={!has("chow")} onClick={() => {
                 if (chows.length > 1) setChowPick(true);
                 else {
                   const c = chows[0];
@@ -571,6 +619,7 @@ export function MahjongTable({
               </Button>
               <Button
                 variant="claim"
+                className={cn(claiming && has("pung") && "claim-blink")}
                 disabled={!has("pung")}
                 onClick={() => onAction({ type: "claim", seat: you, kind: "pung" })}
               >
@@ -578,6 +627,7 @@ export function MahjongTable({
               </Button>
               <Button
                 variant="claim"
+                className={cn(claiming && has("kong") && "claim-blink")}
                 disabled={!has("kong")}
                 onClick={() => onAction({ type: "claim", seat: you, kind: "kong" })}
               >
@@ -585,6 +635,7 @@ export function MahjongTable({
               </Button>
               <Button
                 variant="mahjong"
+                className={cn(claiming && has("mahjong") && "claim-blink")}
                 disabled={!has("mahjong")}
                 onClick={() => onAction({ type: "claim", seat: you, kind: "mahjong" })}
               >
@@ -670,7 +721,7 @@ export function MahjongTable({
         <div className="side-keys">
           <p className="hud-kicker">Keys</p>
           <dl>
-            <div><dt>D</dt><dd>Draw</dd></div>
+            <div><dt>D</dt><dd>Bunot (draw)</dd></div>
             <div><dt>Enter</dt><dd>Discard selected</dd></div>
             <div><dt>C / P / K / M</dt><dd>Chow, pong, kang, mahjong</dd></div>
             <div><dt>Space</dt><dd>Pass</dd></div>

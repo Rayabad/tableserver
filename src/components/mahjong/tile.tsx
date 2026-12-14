@@ -457,6 +457,8 @@ export function MahjongTile({
   onClick,
   title,
   dataId,
+  className,
+  style,
 }: {
   tile?: TileData;
   faceUp?: boolean;
@@ -466,6 +468,8 @@ export function MahjongTile({
   onClick?: () => void;
   title?: string;
   dataId?: string;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   const inner = (
     <span
@@ -492,17 +496,18 @@ export function MahjongTile({
       <button
         type="button"
         onClick={onClick}
-        className={cn("tile-btn", SIZE[size], selected && "z-10")}
+        className={cn("tile-btn", SIZE[size], selected && "z-10", className)}
         aria-pressed={selected}
         aria-label={title ?? tile?.kind ?? "tile"}
         data-tile-id={dataId}
+        style={style}
       >
         {inner}
       </button>
     );
   }
   return (
-    <span className={cn("tile-btn pointer-events-none", SIZE[size])} data-tile-id={dataId}>
+    <span className={cn("tile-btn pointer-events-none", SIZE[size], className)} data-tile-id={dataId}>
       {inner}
     </span>
   );
