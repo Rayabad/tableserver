@@ -42,7 +42,7 @@ export interface Player {
 
 export type Phase =
   | { t: "idle" }
-  | { t: "draw"; seat: Seat; thinkUntil: number }
+  | { t: "draw"; seat: Seat; thinkUntil: number; /** A bunot from the flower wall: after a kang, or after a flower was drawn. */ replacement?: boolean }
   | { t: "discard"; seat: Seat; thinkUntil: number }
   | {
       t: "claims";

@@ -30,7 +30,7 @@ function phaseCopy(view: ClientView): string {
   if (p.t === "idle") return "Waiting to deal";
   if (p.t === "draw") {
     const name = view.players[p.seat]?.name ?? "Player";
-    return p.seat === view.you ? "Bunot: draw a tile" : `${name} draws`;
+    return p.seat === view.you ? (p.replacement ? "Bunot again: from the flower wall" : "Bunot: draw a tile") : `${name} draws${p.replacement ? " again" : ""}`;
   }
   if (p.t === "discard") {
     const name = view.players[p.seat]?.name ?? "Player";
@@ -122,6 +122,7 @@ export function MahjongTable({
   muted,
   onToggleMute,
   onAnimating,
+  xrayHands,
 }: {
   view: ClientView;
   selectedId: string | null;
@@ -133,6 +134,8 @@ export function MahjongTable({
   onToggleMute: () => void;
   /** True while the intro animations play, so the house waits. */
   onAnimating?: (busy: boolean) => void;
+  /** Solo play only: every seat's real hand, for the secret X-ray (click your small avatar). */
+  xrayHands?: { kind: string }[][];
 }) {
   const you = view.you;
   const yours = view.players[you];
@@ -170,6 +173,8 @@ export function MahjongTable({
     if (selectedId === t.id) doDiscard(t.id);
     else onSelect(t.id);
   };
+  // Secret: click your small avatar to see opponents' tiles when you hover over them (solo play only).
+  const [xray, setXray] = useState(false);
   const [chowPick, setChowPick] = useState(false);
   // Tile kinds you have switched off for the chow: click a glowing tile to turn it off or on.
   const [chowOff, setChowOff] = useState<string[]>([]);
@@ -562,6 +567,7 @@ export function MahjongTable({
               drawFly={drawFly}
               onDrawFlyDone={finishDrawFly}
               onMagnify={(kind, x, y) => setMagnify(kind ? { kind, x, y } : null)}
+              peekHands={xrayHands && xray ? xrayHands : undefined}
             />
             {stage === "choosing" || stage === "dealing" || stage === "counting" || stage === "flowers" ? (
               <button type="button" className="mode-toggle deal-skip" onClick={() => setStage("ready")}>
@@ -631,7 +637,10 @@ export function MahjongTable({
 
       <div className={cn("player-panel", mode3d && "is-3d-bar")}>
         <div className="player-meta">
-          <div className={cn("seat-id", (yourTurnDraw || yourTurnDiscard) && "is-turn", moods[you].dance && "is-dancing")}>
+          <div
+            className={cn("seat-id", (yourTurnDraw || yourTurnDiscard) && "is-turn", moods[you].dance && "is-dancing")}
+            onClick={xrayHands ? () => { setXray((v) => !v); setMagnify(null); } : undefined}
+          >
             <PlayerAvatar name={yours.name} mood={moods[you].mood} talking={moods[you].talking} size={52} say={moods[you].say} />
           </div>
           <div>
@@ -741,7 +750,7 @@ export function MahjongTable({
         <div className="call-bar">
           {yourTurnDraw && stage === "ready" ? (
             <Button size="lg" className="claim-blink" onClick={() => onAction({ type: "draw", seat: you })}>
-              Bunot (draw)
+              {view.phase.t === "draw" && view.phase.replacement ? "Bunot again (flower wall)" : "Bunot (draw)"}
             </Button>
           ) : null}
           {yourTurnDiscard ? (

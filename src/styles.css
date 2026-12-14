@@ -1218,3 +1218,7 @@
   backdrop-filter: blur(6px);
 }
 .result-skip:hover { background: rgba(10, 20, 16, 0.9); }
+
+/* The one big button on the landing page. */
+.play-big { width: 100%; max-width: 560px; height: auto; padding: 22px 32px; font-size: 1.45rem; font-weight: 700; line-height: 1.25; border-radius: 18px; white-space: normal; gap: 12px; }
+@media (min-width: 640px) { .play-big { font-size: 1.7rem; padding: 26px 44px; } }

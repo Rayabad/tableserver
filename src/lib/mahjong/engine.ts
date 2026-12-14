@@ -195,8 +195,8 @@ function finishWin(
   return state;
 }
 
-function goDraw(state: MatchState, seat: Seat, now: number): MatchState {
-  if (state.wall.length === 0) {
+function goDraw(state: MatchState, seat: Seat, now: number, replacement = false): MatchState {
+  if (state.wall.length === 0 && !(replacement && state.dead.length > 0)) {
     pushLog(state, "The wall is gone. Draw.");
     state.phase = {
       t: "result",
@@ -215,7 +215,7 @@ function goDraw(state: MatchState, seat: Seat, now: number): MatchState {
     };
     return state;
   }
-  state.phase = { t: "draw", seat, thinkUntil: thinkUntil(now, state.players[seat]) };
+  state.phase = { t: "draw", seat, thinkUntil: thinkUntil(now, state.players[seat]), ...(replacement ? { replacement: true } : {}) };
   return state;
 }
 
@@ -297,14 +297,9 @@ function resolveQueued(
     p.melds.push({ type: "kong", tiles: [...taken, tile], concealed: false, from });
     pushLog(state, `${p.name} kangs.`);
     payEach(state, claim.seat, 10, `${p.name} — exposed kang.`);
-    const repl = drawFrom(state, true);
-    if (repl) {
-      p.hand.push(repl);
-      replaceFlowersFor(state, claim.seat);
-    }
+    // A kang earns one more bunot, taken from the flower wall.
     p.hand = sortHand(p.hand);
-    if (isWinningHand(p.hand, p.melds)) return goDiscard(state, claim.seat, now);
-    return goDiscard(state, claim.seat, now);
+    return goDraw(state, claim.seat, now, true);
   }
   const pair = claim.chowTiles;
   if (!pair) return goDraw(state, seatOf(from + 1), now);
@@ -445,10 +440,17 @@ export function reduce(state: MatchState, action: ClientAction, now: number): Ma
   if (action.type === "draw") {
     if (phase.t !== "draw" || phase.seat !== action.seat) return state;
     const p = next.players[action.seat];
-    const tile = drawFrom(next, false);
-    if (!tile) return goDraw(next, action.seat, now);
+    const tile = drawFrom(next, !!phase.replacement);
+    if (!tile) return goDraw(next, action.seat, now, !!phase.replacement);
+    if (isBonus(tile.kind)) {
+      // A flower: lay it aside and bunot again, this time from the flower wall.
+      p.flowers.push(tile);
+      pushLog(next, `${p.name} draws a flower and bunots again.`);
+      if (p.flowers.length === 13) payEach(next, action.seat, 20, `${p.name} collects 13 flowers.`);
+      if (p.flowers.length === 16) payEach(next, action.seat, 20, `${p.name} collects 16 flowers.`);
+      return goDraw(next, action.seat, now, true);
+    }
     p.hand.push(tile);
-    replaceFlowersFor(next, action.seat);
     p.hand = sortHand(p.hand);
     return goDiscard(next, action.seat, now);
   }
@@ -516,13 +518,8 @@ export function reduce(state: MatchState, action: ClientAction, now: number): Ma
     p.melds.push({ type: "kong", tiles: taken, concealed: true, from: null });
     pushLog(next, `${p.name} — secret kang.`);
     payEach(next, action.seat, 20, `${p.name} collects for a secret kang.`);
-    const repl = drawFrom(next, true);
-    if (repl) {
-      p.hand.push(repl);
-      replaceFlowersFor(next, action.seat);
-    }
     p.hand = sortHand(p.hand);
-    return goDiscard(next, action.seat, now);
+    return goDraw(next, action.seat, now, true);
   }
 
   if (action.type === "sagasa") {
@@ -538,13 +535,8 @@ export function reduce(state: MatchState, action: ClientAction, now: number): Ma
     meld.tiles = [...meld.tiles, extra];
     pushLog(next, `${p.name} — sagasa.`);
     payEach(next, action.seat, 10, `${p.name} collects for sagasa.`);
-    const repl = drawFrom(next, true);
-    if (repl) {
-      p.hand.push(repl);
-      replaceFlowersFor(next, action.seat);
-    }
     p.hand = sortHand(p.hand);
-    return goDiscard(next, action.seat, now);
+    return goDraw(next, action.seat, now, true);
   }
 
   return state;

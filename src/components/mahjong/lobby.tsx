@@ -3,7 +3,7 @@ import { sparkleAtElement } from "@/lib/mahjong/sparkle";
 import { Button } from "@/components/ui/button";
 import { MahjongTile } from "@/components/mahjong/tile";
 import type { Tile } from "@/lib/mahjong/types";
-import { ArrowRight, Users } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 
 const SAMPLE: Tile[] = [
   { id: "s1", kind: "dots-1" },
@@ -57,7 +57,7 @@ export function Lobby({
         </h1>
         <p className="lobby-lede">
           Sixteen tiles. Five bahay and a pair. The wall rises from the table, your friends summon their tiles, and every move
-          lands in a shower of sparkles. Sit against the house, or open a table for friends.
+          lands in a shower of sparkles. Sit down with Arnold, Danny and Mendra.
         </p>
 
         <div className="lobby-sample" aria-hidden>
@@ -80,13 +80,9 @@ export function Lobby({
         </label>
 
         <div className="lobby-actions">
-          <Button size="lg" onClick={(e) => { sparkleAtElement(e.currentTarget, { count: 22, spread: 90 }); onSit(); }} className="w-full sm:w-auto magic-btn">
-            Sit versus house
-            <ArrowRight size={16} />
-          </Button>
-          <Button size="lg" variant="outline" onClick={(e) => { sparkleAtElement(e.currentTarget, { count: 22, spread: 90 }); onOpen(); }} className="w-full sm:w-auto magic-btn">
-            <Users size={16} />
-            Open a table
+          <Button size="lg" onClick={(e) => { sparkleAtElement(e.currentTarget, { count: 28, spread: 110 }); onSit(); }} className="play-big magic-btn">
+            Play with Arnold, Danny and Mendra
+            <ArrowRight size={22} />
           </Button>
         </div>
 

@@ -72,6 +72,7 @@ export function GameApp() {
           onHelp={() => setHelp(true)}
           muted={muted}
           onToggleMute={toggleMute}
+          xrayHands={useMahjong.getState().match?.players.map((p) => p.hand)}
         />
         {help ? <HowToPlay onClose={() => setHelp(false)} /> : null}
       </>

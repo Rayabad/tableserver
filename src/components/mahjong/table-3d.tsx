@@ -286,8 +286,11 @@ function Tile3D({
   flowerClock,
   flowerHideAt,
   onHover,
+  peekKind,
 }: {
   kind: string | null;
+  /** X-ray: the tile stays face down, but hovering it shows what it is in the magnifier. */
+  peekKind?: string | null;
   faceUp: boolean;
   position: [number, number, number];
   rotation?: number;
@@ -313,6 +316,7 @@ function Tile3D({
   onHover?: (kind: string | null, x: number, y: number) => void;
 }) {
   // Wall tiles show more cream body beneath the green backing than hand tiles do.
+  const hoverKind = faceUp ? kind : peekKind ?? null;
   const backRatio = wall ? 0.2 : 0.35;
   const bodyRatio = 1 - backRatio;
   const group = useRef<THREE.Group>(null);
@@ -419,22 +423,22 @@ function Tile3D({
       rotation={euler}
       scale={scale}
       onPointerOver={
-        onHover && kind && faceUp
+        onHover && hoverKind
           ? (e) => {
               e.stopPropagation();
-              onHover(kind, e.nativeEvent.clientX, e.nativeEvent.clientY);
+              onHover(hoverKind, e.nativeEvent.clientX, e.nativeEvent.clientY);
             }
           : undefined
       }
       onPointerMove={
-        onHover && kind && faceUp
+        onHover && hoverKind
           ? (e) => {
               e.stopPropagation();
-              onHover(kind, e.nativeEvent.clientX, e.nativeEvent.clientY);
+              onHover(hoverKind, e.nativeEvent.clientX, e.nativeEvent.clientY);
             }
           : undefined
       }
-      onPointerOut={onHover && kind && faceUp ? () => onHover(null, 0, 0) : undefined}
+      onPointerOut={onHover && hoverKind ? () => onHover(null, 0, 0) : undefined}
     >
       {deal || flower ? (
         <group ref={sparks} visible={false}>
@@ -1069,6 +1073,7 @@ export function Table3D({
   drawFly = null,
   onDrawFlyDone,
   onMagnify,
+  peekHands,
 }: {
   view: ClientView;
   seatOf: Record<"south" | "north" | "west" | "east", Seat>;
@@ -1077,6 +1082,8 @@ export function Table3D({
   onHandTile: (t: Tile) => void;
   /** Hovering a discard or a face-up laid tile: the page shows an enlarged copy. */
   onMagnify?: (kind: string | null, x: number, y: number) => void;
+  /** X-ray: every seat's real hand, so hovering an opponent's face-down tile can show it. */
+  peekHands?: { kind: string }[][];
   portraits?: boolean;
   /** False while the wall rises and the dice roll: hands and discards stay hidden. */
   handsReady?: boolean;
@@ -1157,6 +1164,8 @@ export function Table3D({
                   position={[pos[0] + dx + off[0], TILE_D / 2, pos[2] + off[2]]}
                   rotation={standYawFor(where)}
                   upright
+                  peekKind={peekHands?.[seat]?.[i]?.kind ?? null}
+                  onHover={peekHands ? onMagnify : undefined}
                 />
               );
             })}
