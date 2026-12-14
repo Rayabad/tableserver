@@ -1,0 +1,45 @@
+name: Deploy to cPanel
+
+# Manual only: run it from the Actions tab, or push a tag like v1.2.
+# Nothing deploys on an ordinary push to main.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+concurrency: deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      # Plain vite build, same as the manual deploy. No database is touched.
+      - run: npx vite build
+
+      - name: Upload to cPanel over SSH
+        env:
+          SSH_KEY: ${{ secrets.CPANEL_SSH_KEY }}
+          SSH_HOST: ${{ secrets.CPANEL_HOST }}
+          SSH_USER: ${{ secrets.CPANEL_USER }}
+          SSH_PORT: ${{ secrets.CPANEL_PORT }}
+          APP_DIR: ${{ secrets.CPANEL_APP_DIR }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "${SSH_PORT:-22}" "$SSH_HOST" >> ~/.ssh/known_hosts
+          SSH="ssh -i ~/.ssh/deploy_key -p ${SSH_PORT:-22}"
+          # Same files the manual zip carried: nitro.json, public/, server/
+          rsync -az --delete -e "$SSH" .output/public/ "$SSH_USER@$SSH_HOST:$APP_DIR/public/"
+          rsync -az --delete -e "$SSH" .output/server/ "$SSH_USER@$SSH_HOST:$APP_DIR/server/"
+          rsync -az -e "$SSH" .output/nitro.json "$SSH_USER@$SSH_HOST:$APP_DIR/nitro.json"
+          # LiteSpeed restarts the Node app when restart.txt changes
+          $SSH "$SSH_USER@$SSH_HOST" "mkdir -p $APP_DIR/tmp && touch $APP_DIR/tmp/restart.txt"
+          rm -f ~/.ssh/deploy_key
