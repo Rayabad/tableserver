@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { sparkleAtElement } from "@/lib/mahjong/sparkle";
 import { Button } from "@/components/ui/button";
 import { MahjongTile } from "@/components/mahjong/tile";
 import type { Tile } from "@/lib/mahjong/types";
@@ -12,6 +13,21 @@ const SAMPLE: Tile[] = [
   { id: "s5", kind: "cracks-5" },
   { id: "s6", kind: "dragon-3" },
 ];
+
+/** A field of twinkling stars behind the lobby (fixed positions, so the page renders the same everywhere). */
+function MagicSky() {
+  const stars = Array.from({ length: 46 }, (_, i) => {
+    const r = (n: number) => ((Math.sin(i * 12.9898 + n * 78.233) * 43758.5453) % 1 + 1) % 1;
+    return { x: r(1) * 100, y: r(2) * 100, s: 6 + r(3) * 14, d: r(4) * 5, t: 2.4 + r(5) * 3, c: ["#fff3b0", "#ffd36b", "#ff9ee0", "#9fe3ff"][i % 4] };
+  });
+  return (
+    <div className="magic-sky" aria-hidden>
+      {stars.map((s, i) => (
+        <i key={i} style={{ left: `${s.x}%`, top: `${s.y}%`, width: s.s, height: s.s, background: s.c, animationDelay: `${s.d}s`, animationDuration: `${s.t}s`, filter: `drop-shadow(0 0 6px ${s.c})` }} />
+      ))}
+    </div>
+  );
+}
 
 export function Lobby({
   name,
@@ -33,16 +49,22 @@ export function Lobby({
 
   return (
     <div className="lobby">
+      <MagicSky />
       <div className="lobby-inner">
-        <p className="lobby-kicker">Filipino mahjong parlor</p>
-        <h1 className="lobby-title">Mesa</h1>
+        <p className="lobby-kicker">✦ Filipino mahjong, with a little magic ✦</p>
+        <h1 className="lobby-title" aria-label="Magic Mahjong">
+          <span className="magic-word">Magic</span> <span className="magic-word">Mahjong</span>
+        </h1>
         <p className="lobby-lede">
-          Sixteen tiles. Five bahay and a pair. Sit against the house, or open a table so friends can take the other chairs.
+          Sixteen tiles. Five bahay and a pair. The wall rises from the table, your friends summon their tiles, and every move
+          lands in a shower of sparkles. Sit against the house, or open a table for friends.
         </p>
 
         <div className="lobby-sample" aria-hidden>
-          {SAMPLE.map((t) => (
-            <MahjongTile key={t.id} tile={t} size="hand" />
+          {SAMPLE.map((t, i) => (
+            <span key={t.id} className="float-tile" style={{ animationDelay: `${i * 0.35}s` }}>
+              <MahjongTile tile={t} size="hand" />
+            </span>
           ))}
         </div>
 
@@ -58,11 +80,11 @@ export function Lobby({
         </label>
 
         <div className="lobby-actions">
-          <Button size="lg" onClick={onSit} className="w-full sm:w-auto">
+          <Button size="lg" onClick={(e) => { sparkleAtElement(e.currentTarget, { count: 22, spread: 90 }); onSit(); }} className="w-full sm:w-auto magic-btn">
             Sit versus house
             <ArrowRight size={16} />
           </Button>
-          <Button size="lg" variant="outline" onClick={onOpen} className="w-full sm:w-auto">
+          <Button size="lg" variant="outline" onClick={(e) => { sparkleAtElement(e.currentTarget, { count: 22, spread: 90 }); onOpen(); }} className="w-full sm:w-auto magic-btn">
             <Users size={16} />
             Open a table
           </Button>

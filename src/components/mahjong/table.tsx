@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { DiceRoll } from "@/components/mahjong/dice-roll";
+import { ManoRoll } from "@/components/mahjong/mano-roll";
+import { landTile, rememberFlight, takeFlight } from "@/components/mahjong/tile-motion";
+import { sfxTileClack } from "@/lib/mahjong/audio";
+import { sparkleAtElement, sparkleBurst, sparkleShower } from "@/lib/mahjong/sparkle";
+import { PlayerAvatar, useSeatMoods, type Reaction } from "@/components/mahjong/avatar";
+import { DEAL_TOTAL_MS, buildDeal, buildFlowers, countSeconds, flowerSeconds } from "@/components/mahjong/deal-anim";
+import { RISE_TOTAL_MS, Table3D } from "@/components/mahjong/table-3d";
 import { Button } from "@/components/ui/button";
 import { MahjongTile } from "@/components/mahjong/tile";
 import { labelKind } from "@/lib/mahjong/tiles";
@@ -39,10 +47,12 @@ function SeatRack({
   view,
   seat,
   where,
+  reaction,
 }: {
   view: ClientView;
   seat: Seat;
   where: "north" | "east" | "west";
+  reaction: Reaction;
 }) {
   const p = view.players[seat];
   const active =
@@ -58,12 +68,15 @@ function SeatRack({
         active && "is-active",
       )}
     >
-      <div className="seat-meta">
-        <span className="seat-name">
-          {p.name}
-          {isDealer ? <span className="seat-mano">Mano</span> : null}
-        </span>
-        <span className="seat-chips tabular-nums">{p.chips}</span>
+      <div className="seat-id">
+        <PlayerAvatar name={p.name} mood={reaction.mood} talking={reaction.talking} size={40} say={reaction.say} />
+        <div className="seat-meta">
+          <span className="seat-name">
+            {p.name}
+            {isDealer ? <span className="seat-mano">Mano</span> : null}
+          </span>
+          <span className="seat-chips tabular-nums">{p.chips}</span>
+        </div>
       </div>
       <div className={cn("seat-tiles", where !== "north" && "seat-tiles-side")}>
         {p.melds.map((m, i) => (
@@ -103,6 +116,7 @@ export function MahjongTable({
   onHelp,
   muted,
   onToggleMute,
+  onAnimating,
 }: {
   view: ClientView;
   selectedId: string | null;
@@ -112,6 +126,8 @@ export function MahjongTable({
   onHelp: () => void;
   muted: boolean;
   onToggleMute: () => void;
+  /** True while the intro animations play, so the house waits. */
+  onAnimating?: (busy: boolean) => void;
 }) {
   const you = view.you;
   const yours = view.players[you];
@@ -121,6 +137,34 @@ export function MahjongTable({
   const claims = view.legalClaims;
   const has = (k: ClaimKind) => claims.some((c) => c.kind === k);
   const chows = claims.filter((c) => c.kind === "chow");
+  const moods = useSeatMoods(view);
+  const [mode3d, setMode3d] = useState(() => (typeof window === "undefined" ? true : localStorage.getItem("mesa:3d") !== "0"));
+  const [portraits, setPortraits] = useState(() => {
+    if (typeof window === "undefined") return true;
+    const saved = localStorage.getItem("mesa:portraits");
+    return saved ? saved === "1" : window.matchMedia("(min-width: 1024px)").matches;
+  });
+  const togglePortraits = () => {
+    setPortraits((v) => {
+      localStorage.setItem("mesa:portraits", v ? "0" : "1");
+      return !v;
+    });
+  };
+  const toggleMode = () => {
+    setMode3d((v) => {
+      localStorage.setItem("mesa:3d", v ? "0" : "1");
+      return !v;
+    });
+  };
+  // Tap a tile in your hand: select it, or discard it if it is already selected (same as the flat view).
+  const onHandTile = (t: { id: string }) => {
+    if (!yourTurnDiscard) {
+      onSelect(selectedId === t.id ? null : t.id);
+      return;
+    }
+    if (selectedId === t.id) doDiscard(t.id);
+    else onSelect(t.id);
+  };
   const [chowPick, setChowPick] = useState(false);
 
   useEffect(() => {
@@ -140,6 +184,181 @@ export function MahjongTable({
 
   const lastDiscard = view.discards[view.discards.length - 1];
   const claimTile = view.phase.t === "claims" ? view.phase.tile : lastDiscard?.tile;
+
+  // Dice roll once at the start of each round: when the table shows a fresh deal
+  // (no discards yet). Joining a game mid-round does not roll.
+  // On the 3D table the wall rises first, then the dice roll, then the hands show.
+  const [stage, setStage] = useState<"ready" | "choosing" | "rising" | "rolling" | "counting" | "dealing" | "flowers">("ready");
+  const rolling = stage === "rolling";
+  useEffect(() => {
+    onAnimating?.(stage !== "ready");
+  }, [stage, onAnimating]);
+  const rolledKey = useRef<string | null>(null);
+  useEffect(() => {
+    const key = `${view.round}-${view.seed}`;
+    if (view.phase.t !== "idle" && view.discards.length === 0 && rolledKey.current !== key) {
+      rolledKey.current = key;
+      setStage(view.round === 1 && view.manoDraw ? "choosing" : mode3d ? "rising" : "rolling");
+    }
+  }, [view.round, view.seed, view.phase.t, view.discards.length, mode3d]);
+  useEffect(() => {
+    if (stage !== "rising") return;
+    const id = window.setTimeout(() => setStage("rolling"), RISE_TOTAL_MS);
+    return () => window.clearTimeout(id);
+  }, [stage]);
+
+  // The magic counter hops along the wall to the break, then the deal begins.
+  useEffect(() => {
+    if (stage !== "counting") return;
+    const total = view.dice ? view.dice[0] + view.dice[1] : 7;
+    const id = window.setTimeout(() => setStage("dealing"), countSeconds(total) * 1000);
+    return () => window.clearTimeout(id);
+  }, [stage, view.dice]);
+
+  // The deal: each pile is cast by that seat's avatar, then everything stands up. Skip jumps to the end.
+  const [castWhere, setCastWhere] = useState<"south" | "north" | "west" | "east" | null>(null);
+  useEffect(() => {
+    if (stage !== "dealing") {
+      setCastWhere(null);
+      return;
+    }
+    const seatMap = { south: you, north: byRel.north, west: byRel.west, east: byRel.east };
+    const plan = buildDeal(view, seatMap);
+    const ids: number[] = [];
+    for (const c of plan.castTimes) {
+      ids.push(window.setTimeout(() => setCastWhere(c.where), c.at * 1000));
+      ids.push(window.setTimeout(() => setCastWhere(null), c.at * 1000 + 1700));
+    }
+    const fs = flowerSeconds(view, seatMap);
+    ids.push(window.setTimeout(() => setStage(fs > 0 ? "flowers" : "ready"), DEAL_TOTAL_MS));
+    return () => ids.forEach((id) => window.clearTimeout(id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stage]);
+
+  // Flowers: each player in turn lays theirs flat at their left and a replacement is summoned.
+  useEffect(() => {
+    if (stage !== "flowers") return;
+    const seatMap = { south: you, north: byRel.north, west: byRel.west, east: byRel.east };
+    const plan = buildFlowers(view, seatMap);
+    const ids: number[] = [];
+    for (const c of plan.castTimes) {
+      ids.push(window.setTimeout(() => setCastWhere(c.where), c.at * 1000));
+    }
+    for (const t of plan.replaceTimes) {
+      ids.push(window.setTimeout(() => setCastWhere(null), t * 1000 + 1500));
+    }
+    ids.push(window.setTimeout(() => setStage("ready"), plan.total * 1000));
+    return () => ids.forEach((id) => window.clearTimeout(id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stage]);
+
+  // Remember where a tile started so its landing can slide from there.
+  const doDiscard = (id: string) => {
+    const el = document.querySelector<HTMLElement>(`[data-tile-id="${id}"]`);
+    rememberFlight(id, el);
+    onAction({ type: "discard", seat: you, tileId: id });
+  };
+
+  // Every new discard lands with a bounce and a clack, on every device.
+  const discardCount = view.discards.length;
+  const lastDiscardCount = useRef(discardCount);
+  useEffect(() => {
+    if (discardCount > lastDiscardCount.current) {
+      const id = view.discards[discardCount - 1].tile.id;
+      const el = document.querySelector<HTMLElement>(`[data-tile-id="${id}"]`);
+      if (el) {
+        landTile(el, takeFlight(id));
+        sparkleAtElement(el, { count: 14, spread: 60 });
+      } else {
+        sfxTileClack();
+        const felt = document.querySelector(".felt-3d");
+        if (felt) {
+          const r = felt.getBoundingClientRect();
+          sparkleBurst(r.left + r.width / 2, r.top + r.height * 0.52, { count: 18, spread: 80 });
+        }
+      }
+    }
+    lastDiscardCount.current = discardCount;
+  }, [discardCount, view.discards]);
+
+  // Every move gets its sparkles: a drawn tile, a claimed set, a win.
+  const handCount = view.hand.length;
+  const lastHandCount = useRef(handCount);
+  useEffect(() => {
+    if (handCount > lastHandCount.current && stage === "ready" && view.discards.length > 0) {
+      sparkleAtElement(document.querySelector(".hand-rack"), { count: 10, spread: 50, size: 14 });
+    }
+    lastHandCount.current = handCount;
+  }, [handCount, stage, view.discards.length]);
+  const meldTotal = view.players.reduce((n, p) => n + p.melds.length, 0);
+  const lastMeldTotal = useRef(meldTotal);
+  useEffect(() => {
+    if (meldTotal > lastMeldTotal.current) {
+      const felt = document.querySelector(".felt-3d, .felt-wrap");
+      if (felt) {
+        const r = felt.getBoundingClientRect();
+        sparkleBurst(r.left + r.width / 2, r.top + r.height * 0.5, { count: 28, spread: 130, size: 20 });
+      }
+    }
+    lastMeldTotal.current = meldTotal;
+  }, [meldTotal]);
+  const isResult = view.phase.t === "result";
+  useEffect(() => {
+    if (isResult) sparkleShower();
+  }, [isResult]);
+
+  const doChow = () => {
+    if (chows.length > 1) setChowPick(true);
+    else {
+      const c = chows[0];
+      onAction({
+        type: "claim",
+        seat: you,
+        kind: "chow",
+        chowTileIds: c?.chowTiles ? [c.chowTiles[0].id, c.chowTiles[1].id] : undefined,
+      });
+    }
+  };
+
+  // Keyboard shortcuts (desktop): D draw, Enter discard selected tile,
+  // C chow, P pong, K kang, M mahjong, Space pass, Esc clear selection.
+  // Buttons keep their own Enter/Space behaviour, so those keys are ignored
+  // while a button has focus to avoid double actions.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target;
+      if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const onButton = t instanceof HTMLButtonElement;
+      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (k === "Escape") {
+        onSelect(null);
+        setChowPick(false);
+        return;
+      }
+      if (k === "d" && yourTurnDraw) {
+        e.preventDefault();
+        onAction({ type: "draw", seat: you });
+        return;
+      }
+      if (k === "Enter" && !onButton && yourTurnDiscard && selectedId) {
+        e.preventDefault();
+        doDiscard(selectedId);
+        return;
+      }
+      if (k === " " && !onButton && claiming) {
+        e.preventDefault();
+        onAction({ type: "pass", seat: you });
+        return;
+      }
+      if (k === "c" && has("chow")) doChow();
+      else if (k === "p" && has("pung")) onAction({ type: "claim", seat: you, kind: "pung" });
+      else if (k === "k" && has("kong")) onAction({ type: "claim", seat: you, kind: "kong" });
+      else if (k === "m" && has("mahjong")) onAction({ type: "claim", seat: you, kind: "mahjong" });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   return (
     <div className="table-shell">
@@ -170,10 +389,43 @@ export function MahjongTable({
         </div>
       </header>
 
-      <div className="felt-wrap">
-        <SeatRack view={view} seat={byRel.north} where="north" />
-        <SeatRack view={view} seat={byRel.west} where="west" />
-        <SeatRack view={view} seat={byRel.east} where="east" />
+      <div className="table-stage">
+      <div className="table-main">
+      <div className={cn("felt-wrap", mode3d && "is-3d")}>
+        <button type="button" className="mode-toggle" onClick={toggleMode}>
+          {mode3d ? "Flat view" : "3D view"}
+        </button>
+        {mode3d ? (
+          <button type="button" className="mode-toggle layout-toggle" onClick={togglePortraits}>
+            {portraits ? "Classic layout" : "Portrait layout"}
+          </button>
+        ) : null}
+        {mode3d ? (
+          <div className="felt-3d">
+            <Table3D
+              view={view}
+              seatOf={{ south: you, north: byRel.north, west: byRel.west, east: byRel.east }}
+              moods={moods}
+              selectedId={selectedId}
+              onHandTile={onHandTile}
+              portraits={portraits}
+              handsReady={stage === "ready"}
+              dealing={stage === "dealing"}
+              flowering={stage === "flowers"}
+              counting={stage === "counting"}
+              castWhere={castWhere}
+            />
+            {stage === "choosing" || stage === "dealing" || stage === "counting" || stage === "flowers" ? (
+              <button type="button" className="mode-toggle deal-skip" onClick={() => setStage("ready")}>
+                Skip deal
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {mode3d ? null : (<>
+        <SeatRack view={view} seat={byRel.north} where="north" reaction={moods[byRel.north]} />
+        <SeatRack view={view} seat={byRel.west} where="west" reaction={moods[byRel.west]} />
+        <SeatRack view={view} seat={byRel.east} where="east" reaction={moods[byRel.east]} />
 
         <div className="felt-center">
           <div className="discard-grid">
@@ -182,6 +434,7 @@ export function MahjongTable({
                 key={d.tile.id}
                 tile={d.tile}
                 size="discard"
+                dataId={d.tile.id}
                 dimmed={i < view.discards.length - 1 && view.phase.t === "claims"}
               />
             ))}
@@ -190,10 +443,33 @@ export function MahjongTable({
             ) : null}
           </div>
         </div>
+        </>)}
+        {stage === "choosing" && view.manoDraw ? (
+          <ManoRoll
+            draw={view.manoDraw}
+            players={view.players}
+            onDone={() => setStage(mode3d ? "rising" : "rolling")}
+          />
+        ) : null}
+        {rolling ? (
+          <DiceRoll
+            key={`${view.round}-${view.seed}`}
+            seed={view.seed}
+            round={view.round}
+            values={view.dice}
+            onDone={() => {
+              sparkleAtElement(document.querySelector(".dice-tray"), { count: 26, spread: 120, size: 20 });
+              setStage(mode3d && view.dice ? "counting" : "ready");
+            }}
+          />
+        ) : null}
       </div>
 
-      <div className="player-panel">
+      <div className={cn("player-panel", mode3d && "is-3d-bar")}>
         <div className="player-meta">
+          <div className="seat-id">
+            <PlayerAvatar name={yours.name} mood={moods[you].mood} talking={moods[you].talking} size={52} say={moods[you].say} />
+          </div>
           <div>
             <p className="seat-name">
               {yours.name}
@@ -231,19 +507,21 @@ export function MahjongTable({
           </div>
         ) : null}
 
+        {/* On the 3D table your rack sits below the picture, so the hand is drawn here once the deal is done. */}
         <div className="hand-rack" aria-label="Your hand">
-          {view.hand.map((t) => (
+          {(mode3d && stage !== "ready" ? [] : view.hand).map((t) => (
             <MahjongTile
               key={t.id}
               tile={t}
               size="hand"
+              dataId={t.id}
               selected={selectedId === t.id}
               onClick={() => {
                 if (!yourTurnDiscard) {
                   onSelect(selectedId === t.id ? null : t.id);
                   return;
                 }
-                if (selectedId === t.id) onAction({ type: "discard", seat: you, tileId: t.id });
+                if (selectedId === t.id) doDiscard(t.id);
                 else onSelect(t.id);
               }}
               title={labelKind(t.kind)}
@@ -261,7 +539,7 @@ export function MahjongTable({
             <Button
               size="lg"
               disabled={!selectedId}
-              onClick={() => selectedId && onAction({ type: "discard", seat: you, tileId: selectedId })}
+              onClick={() => selectedId && doDiscard(selectedId)}
             >
               Discard
             </Button>
@@ -275,8 +553,8 @@ export function MahjongTable({
               Secret kang
             </Button>
           ))}
-          {claiming || has("mahjong") ? (
-            <>
+          {claiming || has("mahjong") || mode3d ? (
+            <div className="claim-group">
               <Button variant="claim" disabled={!has("chow")} onClick={() => {
                 if (chows.length > 1) setChowPick(true);
                 else {
@@ -312,12 +590,12 @@ export function MahjongTable({
               >
                 Mahjong
               </Button>
-              {claiming ? (
-                <Button variant="ghost" onClick={() => onAction({ type: "pass", seat: you })}>
+              {claiming || mode3d ? (
+                <Button variant="ghost" disabled={!claiming} onClick={() => onAction({ type: "pass", seat: you })}>
                   Pass
                 </Button>
               ) : null}
-            </>
+            </div>
           ) : null}
         </div>
         {claiming && claimTile ? (
@@ -354,6 +632,52 @@ export function MahjongTable({
             ))}
           </div>
         ) : null}
+      </div>
+      </div>
+
+      <aside className="table-side" aria-label="Scoreboard and keys">
+        <p className="hud-kicker">Scores</p>
+        <ol className="score-list">
+          {view.players.map((p) => {
+            const active =
+              (view.phase.t === "draw" || view.phase.t === "discard") && view.phase.seat === p.seat;
+            return (
+              <li key={p.seat} className={cn(active && "is-active", p.seat === you && "is-you")}>
+                <span className="score-name">
+                  <PlayerAvatar name={p.name} mood={moods[p.seat].mood} talking={moods[p.seat].talking} size={26} />
+                  {p.name}
+                  {view.dealer === p.seat ? <span className="seat-mano">Mano</span> : null}
+                </span>
+                <span className="tabular-nums">{p.chips}</span>
+              </li>
+            );
+          })}
+        </ol>
+        <dl className="side-facts">
+          <div>
+            <dt>Round</dt>
+            <dd className="tabular-nums">{view.round}</dd>
+          </div>
+          <div>
+            <dt>Wall left</dt>
+            <dd className="tabular-nums">{view.wallLeft}</dd>
+          </div>
+          <div>
+            <dt>Discards</dt>
+            <dd className="tabular-nums">{view.discards.length}</dd>
+          </div>
+        </dl>
+        <div className="side-keys">
+          <p className="hud-kicker">Keys</p>
+          <dl>
+            <div><dt>D</dt><dd>Draw</dd></div>
+            <div><dt>Enter</dt><dd>Discard selected</dd></div>
+            <div><dt>C / P / K / M</dt><dd>Chow, pong, kang, mahjong</dd></div>
+            <div><dt>Space</dt><dd>Pass</dd></div>
+            <div><dt>Esc</dt><dd>Clear selection</dd></div>
+          </dl>
+        </div>
+      </aside>
       </div>
 
       {view.phase.t === "result" ? (

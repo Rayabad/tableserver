@@ -1,0 +1,950 @@
+import type React from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Html } from "@react-three/drei";
+import { useEffect, useMemo, useRef, useState } from "react";
+import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { renderToStaticMarkup } from "react-dom/server";
+import { TileFace } from "@/components/mahjong/tile";
+import { atlasTexture, drawTileFace3D, ensureAtlas } from "@/components/mahjong/tile-face-3d";
+import { PlayerAvatar, type Reaction } from "@/components/mahjong/avatar";
+import type { ClientView, Seat, Tile } from "@/lib/mahjong/types";
+import { HAND_SHIFT_X, HAND_SPACING, WALL_SCALE, handScale, WALL_STACKS, handAlong, wallTile, type WallSide } from "@/components/mahjong/table-coords";
+import { COUNT_HOP, COUNT_LEAP, COUNT_LEVITATE, bonusStackAt, buildCount, buildDeal, buildFlowers, laidSlot, standYawFor, type CountPlan, type DealSpec, type FlowerSpec } from "@/components/mahjong/deal-anim";
+
+/** Shared clock for the deal: `t0` is when it began (three.js seconds); `done` once it is over. */
+export type DealClock = { t0: number; on: boolean; done: boolean; round: number };
+
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+
+// Soft glowing star used for the magic dust that follows every summoned tile.
+let glowTexCache: THREE.Texture | null = null;
+function glowTex(): THREE.Texture {
+  if (glowTexCache) return glowTexCache;
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d")!;
+  const rg = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  rg.addColorStop(0, "rgba(255,255,255,1)");
+  rg.addColorStop(0.25, "rgba(255,236,160,.7)");
+  rg.addColorStop(1, "rgba(255,200,120,0)");
+  g.fillStyle = rg;
+  g.fillRect(0, 0, 64, 64);
+  g.strokeStyle = "rgba(255,255,255,.95)";
+  g.lineWidth = 2;
+  g.beginPath();
+  g.moveTo(32, 2); g.lineTo(32, 62); g.moveTo(2, 32); g.lineTo(62, 32);
+  g.stroke();
+  glowTexCache = new THREE.CanvasTexture(c);
+  return glowTexCache;
+}
+const SPARK_COLORS = ["#fff3b0", "#ffb7ec", "#a6e6ff", "#ffd36b", "#ffffff"];
+
+// Gold summoning circle drawn once: rings, a star and rune dots.
+let circleTexCache: THREE.Texture | null = null;
+function circleTex(): THREE.Texture {
+  if (circleTexCache) return circleTexCache;
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  const g = c.getContext("2d")!;
+  g.translate(128, 128);
+  g.strokeStyle = "#ffe08a";
+  g.shadowColor = "#ffb84d";
+  g.shadowBlur = 8;
+  g.lineWidth = 3;
+  for (const r of [118, 100, 70]) { g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.stroke(); }
+  g.lineWidth = 2;
+  g.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const a = (i * 4 * Math.PI) / 6 - Math.PI / 2;
+    g[i ? "lineTo" : "moveTo"](Math.cos(a) * 100, Math.sin(a) * 100);
+  }
+  g.closePath(); g.stroke();
+  g.fillStyle = "#fff3b0";
+  for (let i = 0; i < 24; i++) {
+    const a = (i * Math.PI * 2) / 24;
+    g.beginPath(); g.arc(Math.cos(a) * 109, Math.sin(a) * 109, i % 2 ? 2.2 : 3.6, 0, Math.PI * 2); g.fill();
+  }
+  circleTexCache = new THREE.CanvasTexture(c);
+  return circleTexCache;
+}
+
+function applyFlower(g: THREE.Group, f: FlowerSpec, el: number) {
+  if (el < f.start) {
+    g.visible = false;
+    return;
+  }
+  g.visible = true;
+  const u = Math.min(1, (el - f.start) / f.fly);
+  const e = easeInOut(u);
+  g.position.set(lerp(f.from[0], f.to[0], e), lerp(f.from[1], f.to[1], e) + Math.sin(Math.PI * u) * 1.6, lerp(f.from[2], f.to[2], e));
+  g.rotation.set((1 - e) * (Math.PI / 2), lerp(f.fromYaw, f.toYaw, e), 0, "YXZ");
+  g.scale.setScalar(lerp(f.fromScale, 1, e));
+}
+
+function dealElapsed(clk: DealClock, now: number): number {
+  return clk.on ? now - clk.t0 : clk.done ? 1e9 : -1;
+}
+
+function applyDeal(g: THREE.Group, d: DealSpec, el: number) {
+  if (el < d.start) {
+    g.visible = false;
+    return;
+  }
+  g.visible = true;
+  let x: number, y: number, z: number, sc: number, rx = 0, yaw = d.yaw;
+  if (el < d.standAt) {
+    const u = Math.min(1, (el - d.start) / d.fly);
+    const e = easeInOut(u);
+    x = lerp(d.from[0], d.pile[0], e);
+    z = lerp(d.from[2], d.pile[2], e);
+    y = lerp(d.from[1], d.pile[1], e) + Math.sin(Math.PI * u) * 1.1;
+    sc = lerp(d.fromScale, 1, e);
+  } else {
+    const u = Math.min(1, (el - d.standAt) / d.standDur);
+    const e = easeInOut(u);
+    x = lerp(d.pile[0], d.slot[0], e);
+    z = lerp(d.pile[2], d.slot[2], e);
+    y = lerp(d.pile[1], d.slot[1], e) + Math.sin(Math.PI * u) * 0.5;
+    rx = e * (Math.PI / 2);
+    yaw = lerp(d.yaw, d.standYaw, e);
+    sc = lerp(1, d.scale, e);
+  }
+  g.position.set(x, y, z);
+  g.rotation.set(rx, yaw, 0, "YXZ");
+  g.scale.setScalar(sc);
+}
+
+/**
+ * A 3D mahjong table in the browser (three.js through React Three Fiber).
+ * Tiles are real 3D blocks whose faces are the same tile art as the 2D view.
+ * Each opponent has a cartoon face above their seat. Your tiles are at the
+ * front: tap one to select it, tap again to discard it (the same rules as the
+ * flat view). The game logic is unchanged: this only draws the table.
+ */
+
+const TILE_W = 0.56;
+const TILE_D = 0.77; // 0.56 x 0.77 is a 1 : 1.375 face
+const TILE_H = 0.22; // chunky tiles: sage backing below, ivory face above
+const TILE_GAP = 0.02; // thin gap between neighbouring tiles
+const TILE_Y = TILE_H / 2;
+
+// Seat positions on the table (world units). You are at the front (south).
+const SEAT_POS: Record<"south" | "north" | "west" | "east", [number, number, number]> = {
+  south: [0, 0, 4.6],
+  north: [0, 0, -4.3],
+  west: [-5.9, 0, 0],
+  east: [5.9, 0, 0],
+};
+const SEAT_ROT: Record<"south" | "north" | "west" | "east", number> = {
+  south: 0,
+  north: Math.PI,
+  west: Math.PI / 2,
+  east: -Math.PI / 2,
+};
+const AVATAR_POS: Record<"south" | "north" | "west" | "east", [number, number, number]> = {
+  south: [-6.6, 1.2, 4.6],
+  north: [6.6, 1.2, -4.6],
+  west: [-7.0, 1.2, 0],
+  east: [7.0, 1.2, 0],
+};
+
+// Textures are cached by tile kind, so each face is only drawn once.
+const texCache = new Map<string, THREE.Texture>();
+let sideMat: THREE.MeshPhysicalMaterial | null = null;
+let backMat: THREE.MeshPhysicalMaterial | null = null;
+const GLOSS = { roughness: 0.28, metalness: 0.05, clearcoat: 0.35, clearcoatRoughness: 0.3 };
+
+// Ivory body and the sage backing band, both glossy so the edges catch the table light.
+function getSideMat(): THREE.MeshPhysicalMaterial {
+  if (!sideMat) sideMat = new THREE.MeshPhysicalMaterial({ color: "#f6efe0", ...GLOSS });
+  return sideMat;
+}
+
+function getBackMat(): THREE.MeshPhysicalMaterial {
+  if (!backMat) backMat = new THREE.MeshPhysicalMaterial({ color: "#3f7352", ...GLOSS });
+  return backMat;
+}
+
+function tileTexture(kind: string | null): THREE.Texture {
+  const key = kind ?? "back";
+  const hit = texCache.get(key);
+  if (hit) return hit;
+
+  // Faces come from the sprite sheet once it has loaded; the Canvas drawing below is the fallback.
+  if (kind) {
+    const fromAtlas = atlasTexture(kind);
+    if (fromAtlas) {
+      texCache.set(key, fromAtlas);
+      return fromAtlas;
+    }
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 732;
+  const ctx = canvas.getContext("2d");
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8; // keeps the faces crisp at the low angles of the table view
+  texCache.set(key, tex);
+
+  if (!kind) {
+    // Back of a tile: sage green with a darker green frame, as on the real set.
+    if (ctx) {
+      ctx.fillStyle = "#5e9b5e";
+      ctx.fillRect(0, 0, 512, 732);
+      ctx.strokeStyle = "#3f7a45";
+      ctx.lineWidth = 32;
+      ctx.strokeRect(44, 44, 424, 644);
+    }
+    return tex;
+  }
+
+  // Bold 3D faces drawn on the canvas; flowers and seasons fall back to the shared SVG.
+  if (ctx && drawTileFace3D(ctx, kind)) {
+    tex.needsUpdate = true;
+    return tex;
+  }
+  // Draw the same SVG the flat view uses, onto the canvas.
+  const markup = renderToStaticMarkup(
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 70 100" width="512" height="732">
+      <rect width="70" height="100" rx="6" fill="#f7f0de" />
+      <TileFace kind={kind} />
+    </svg>,
+  );
+  const img = new Image();
+  img.onload = () => {
+    ctx?.drawImage(img, 0, 0, 512, 732);
+    tex.needsUpdate = true;
+  };
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`;
+  return tex;
+}
+
+/** World offset (x, z) of a point `d` along a rack that is turned by `rot` around the y axis. */
+function rackOffset(rot: number, d: number): [number, number, number] {
+  return [d * Math.cos(rot), 0, -d * Math.sin(rot)];
+}
+
+// Soft-cornered slab, shared between tiles with the same height. Radius is capped by the slab's own height.
+const slabCache = new Map<number, RoundedBoxGeometry>();
+function tileSlab(height: number): RoundedBoxGeometry {
+  const key = Math.round(height * 1000);
+  let g = slabCache.get(key);
+  if (!g) {
+    g = new RoundedBoxGeometry(TILE_W - TILE_GAP, height, TILE_D - TILE_GAP, 3, Math.min(0.045, height / 2 - 0.002));
+    slabCache.set(key, g);
+  }
+  return g;
+}
+
+// How far below its resting height a rising tile starts: its top is under the felt.
+const RISE_DEPTH = 0.7;
+// The walls come up one side after another, stack by stack, each tile in under a second.
+const RISE_SIDE_GAP = 0.5;
+const RISE_STACK_GAP = 0.06;
+const RISE_DUR = 0.7;
+export const RISE_TOTAL_MS = (3 * RISE_SIDE_GAP + 16 * RISE_STACK_GAP + 0.05 + RISE_DUR) * 1000 + 250;
+
+function Tile3D({
+  kind,
+  faceUp,
+  position,
+  rotation = 0,
+  lift = false,
+  onPick,
+  wall = false,
+  scale = 1,
+  rise,
+  upright = false,
+  deal,
+  dealClock,
+  hideAt,
+  flower,
+  flowerClock,
+  flowerHideAt,
+}: {
+  kind: string | null;
+  faceUp: boolean;
+  position: [number, number, number];
+  rotation?: number;
+  lift?: boolean;
+  onPick?: () => void;
+  wall?: boolean;
+  scale?: number;
+  /** Comes up through the felt from below the table: starts after `delay` seconds and takes `dur`. */
+  rise?: { delay: number; dur: number };
+  /** Stands on its long edge with its face toward the owner (a rack tile). */
+  upright?: boolean;
+  /** Part of the deal: flies from the wall to a pile, then is waved upright into the rack. */
+  deal?: DealSpec;
+  dealClock?: React.MutableRefObject<DealClock>;
+  /** A wall tile that the deal takes at this many seconds. */
+  hideAt?: number;
+  /** A flower that flies out of a rack and lies flat at the player's left. */
+  flower?: FlowerSpec;
+  flowerClock?: React.MutableRefObject<DealClock>;
+  /** A bonus-wall tile that is called away at this many seconds on the flower clock. */
+  flowerHideAt?: number;
+}) {
+  // Wall tiles show more cream body beneath the green backing than hand tiles do.
+  const backRatio = wall ? 0.2 : 0.35;
+  const bodyRatio = 1 - backRatio;
+  const group = useRef<THREE.Group>(null);
+  // The face art is drawn after render (not during it), so React is never rendering two trees at once.
+  const [topTex, setTopTex] = useState<THREE.Texture | null>(null);
+  // A dealt tile turns to show its face only once it stands up.
+  const [revealed, setRevealed] = useState(!deal);
+  useEffect(() => {
+    let alive = true;
+    // Wait for the sheet to load (or fail) before choosing the face.
+    ensureAtlas().then(() => {
+      if (alive) setTopTex(tileTexture(faceUp && revealed && kind ? kind : null));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [kind, faceUp, revealed]);
+  const euler = useMemo(() => new THREE.Euler(upright ? Math.PI / 2 : 0, rotation, 0, "YXZ"), [upright, rotation]);
+  const taken = useRef(false);
+  const sparks = useRef<THREE.Group>(null);
+  const topMat = useMemo(
+    () => (topTex ? new THREE.MeshPhysicalMaterial({ map: topTex, ...GLOSS }) : getSideMat()),
+    [topTex],
+  );
+  const sides = getSideMat();
+  const back = getBackMat();
+
+  // Selected tiles rise a little: ease toward the target height each frame.
+  const born = useRef<number | null>(null);
+  const risen = useRef(!rise);
+  useFrame((state) => {
+    const g = group.current;
+    if (!g) return;
+    if (deal && dealClock) {
+      const el = dealElapsed(dealClock.current, state.clock.elapsedTime);
+      applyDeal(g, deal, el);
+      if (deal.vanishAt !== undefined && flowerClock && dealElapsed(flowerClock.current, state.clock.elapsedTime) >= deal.vanishAt) {
+        g.visible = false;
+      }
+      const sp = sparks.current;
+      if (sp) {
+        const flying = el >= deal.start && el < deal.start + deal.fly + 0.3;
+        const standing = el >= deal.standAt && el < deal.standAt + deal.standDur + 0.3;
+        sp.visible = flying || standing;
+        if (sp.visible) {
+          sp.children.forEach((c, i) => {
+            const k = 0.55 + 0.45 * Math.sin(el * 14 + i * 1.7);
+            c.scale.setScalar(0.18 + 0.32 * k);
+            ((c as THREE.Sprite).material as THREE.SpriteMaterial).opacity = Math.max(0, k);
+          });
+        }
+      }
+      if (!revealed && el >= deal.revealAt) setRevealed(true);
+      return;
+    }
+    if (flower && flowerClock) {
+      const el = dealElapsed(flowerClock.current, state.clock.elapsedTime);
+      applyFlower(g, flower, el);
+      const sp = sparks.current;
+      if (sp) {
+        sp.visible = el >= flower.start && el < flower.start + flower.fly + 0.3;
+        if (sp.visible) {
+          sp.children.forEach((c, i) => {
+            const k = 0.55 + 0.45 * Math.sin(el * 14 + i * 1.7);
+            c.scale.setScalar(0.18 + 0.32 * k);
+            ((c as THREE.Sprite).material as THREE.SpriteMaterial).opacity = Math.max(0, k);
+          });
+        }
+      }
+      return;
+    }
+    if (flowerHideAt !== undefined && flowerClock) {
+      if (dealElapsed(flowerClock.current, state.clock.elapsedTime) >= flowerHideAt) taken.current = true;
+    }
+    if (hideAt !== undefined && dealClock) {
+      if (dealElapsed(dealClock.current, state.clock.elapsedTime) >= hideAt) taken.current = true;
+    }
+    if (taken.current) {
+      g.visible = false;
+      return;
+    }
+    if (!risen.current && rise) {
+      if (born.current == null) born.current = state.clock.elapsedTime;
+      const t = Math.min(1, Math.max(0, (state.clock.elapsedTime - born.current - rise.delay) / rise.dur));
+      const ease = 1 - Math.pow(1 - t, 3);
+      g.visible = t > 0;
+      g.position.y = position[1] - RISE_DEPTH * (1 - ease);
+      if (t >= 1) risen.current = true;
+      return;
+    }
+    const target = position[1] + (lift ? 0.45 : 0);
+    g.position.y += (target - g.position.y) * 0.25;
+  });
+
+  return (
+    <group
+      ref={group}
+      position={[position[0], rise ? position[1] - RISE_DEPTH : position[1], position[2]]}
+      visible={!rise && !deal && !flower}
+      rotation={euler}
+      scale={scale}
+    >
+      {deal || flower ? (
+        <group ref={sparks} visible={false}>
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <sprite key={i} position={[((i % 3) - 1) * 0.28, 0.12 + (i % 2) * 0.22, (i < 3 ? -1 : 1) * 0.3]}>
+              <spriteMaterial map={glowTex()} color={SPARK_COLORS[i % SPARK_COLORS.length]} blending={THREE.AdditiveBlending} transparent depthWrite={false} />
+            </sprite>
+          ))}
+        </group>
+      ) : null}
+      <mesh
+        position={[0, -TILE_H / 2 + (TILE_H * backRatio) / 2, 0]}
+        castShadow
+        receiveShadow
+        onClick={(e) => {
+          if (!onPick) return;
+          e.stopPropagation();
+          onPick();
+        }}
+        material={back}
+      >
+        {/* Sage backing: the lower slice of the thickness */}
+        <primitive object={tileSlab(TILE_H * backRatio)} attach="geometry" />
+      </mesh>
+      <mesh
+        position={[0, TILE_H / 2 - (TILE_H * bodyRatio) / 2, 0]}
+        castShadow
+        receiveShadow
+        onClick={(e) => {
+          if (!onPick) return;
+          e.stopPropagation();
+          onPick();
+        }}
+        material={[sides, sides, topMat, sides, sides, sides]}
+      >
+        {/* Ivory body with the face on top */}
+        <primitive object={tileSlab(TILE_H * bodyRatio)} attach="geometry" />
+      </mesh>
+    </group>
+  );
+}
+
+/** Starts the deal clock on the first frame of the deal and marks it done when it ends. */
+function DealClockSync({ clock, dealing }: { clock: React.MutableRefObject<DealClock>; dealing: boolean }) {
+  useFrame((state) => {
+    const c = clock.current;
+    if (dealing && !c.on && !c.done) {
+      c.on = true;
+      c.t0 = state.clock.elapsedTime;
+    } else if (!dealing && c.on) {
+      c.on = false;
+      c.done = true;
+    }
+  });
+  return null;
+}
+
+/** The magic counter: the dice sum floats over the roller, leaps onto the wall and hops stack by stack to the break. */
+function CountOrb({ plan }: { plan: CountPlan }) {
+  const group = useRef<THREE.Group>(null);
+  const orb = useRef<THREE.Sprite>(null);
+  const trail = useRef<THREE.Group>(null);
+  const t0 = useRef<number | null>(null);
+  const hist = useRef<THREE.Vector3[]>([]);
+  const [label, setLabel] = useState<string>(String(plan.total));
+  const lastLabel = useRef(label);
+  useFrame((state) => {
+    const g = group.current;
+    if (!g) return;
+    if (t0.current == null) t0.current = state.clock.elapsedTime;
+    const el = state.clock.elapsedTime - t0.current;
+    const { home, path } = plan;
+    let x = home[0], y = home[1], z = home[2], text = String(plan.total), pulse = 1;
+    if (el < COUNT_LEVITATE) {
+      y += Math.sin(el * 4) * 0.18 + el * 0.15;
+      pulse = 1 + 0.1 * Math.sin(el * 9);
+    } else {
+      const e = el - COUNT_LEVITATE;
+      const from0: [number, number, number] = [home[0], home[1] + 0.15 * COUNT_LEVITATE, home[2]];
+      if (e < COUNT_LEAP) {
+        const u = easeInOut(e / COUNT_LEAP);
+        x = lerp(from0[0], path[0][0], u); z = lerp(from0[2], path[0][2], u);
+        y = lerp(from0[1], path[0][1], u) + Math.sin(Math.PI * u) * 2.2;
+        text = String(plan.total);
+      } else {
+        const h = (e - COUNT_LEAP) / COUNT_HOP;
+        const k = Math.floor(h);
+        if (k < path.length - 1) {
+          const u = h - k;
+          const a = path[k], b = path[k + 1];
+          x = lerp(a[0], b[0], u); z = lerp(a[2], b[2], u);
+          y = lerp(a[1], b[1], u) + Math.sin(Math.PI * u) * 0.9;
+          text = String(k + 1);
+          pulse = 1 + 0.35 * Math.max(0, 1 - u * 4);
+        } else {
+          const last = path[path.length - 1];
+          x = last[0]; y = last[1] + 0.12 * Math.sin(el * 7); z = last[2];
+          text = "✦";
+          pulse = 1.5 + 0.25 * Math.sin(el * 8);
+        }
+      }
+    }
+    g.position.set(x, y, z);
+    if (orb.current) orb.current.scale.setScalar(1.3 * pulse);
+    // A short comet tail made of the counter's earlier positions.
+    hist.current.unshift(new THREE.Vector3(x, y, z));
+    hist.current.length = Math.min(hist.current.length, 16);
+    trail.current?.children.forEach((c, i) => {
+      const hp = hist.current[Math.min(hist.current.length - 1, (i + 1) * 3)];
+      if (hp) c.position.set(hp.x - x, hp.y - y, hp.z - z);
+      c.scale.setScalar(0.5 - i * 0.07);
+    });
+    if (text !== lastLabel.current) {
+      lastLabel.current = text;
+      setLabel(text);
+    }
+  });
+  return (
+    <group ref={group} position={plan.home}>
+      <sprite ref={orb}>
+        <spriteMaterial map={glowTex()} color="#ffe9a0" blending={THREE.AdditiveBlending} transparent depthWrite={false} depthTest={false} />
+      </sprite>
+      <group ref={trail}>
+        {[0, 1, 2, 3, 4].map((i) => (
+          <sprite key={i}>
+            <spriteMaterial map={glowTex()} color={SPARK_COLORS[i % 4]} blending={THREE.AdditiveBlending} transparent opacity={0.7 - i * 0.1} depthWrite={false} depthTest={false} />
+          </sprite>
+        ))}
+      </group>
+      <Html center distanceFactor={9} zIndexRange={[20, 10]} style={{ pointerEvents: "none" }}>
+        <div className="count-orb-label">{label}</div>
+      </Html>
+    </group>
+  );
+}
+
+/** The flower-wall marker: a glowing pink-gold gem that always sits on the next stack the flower pick comes from. */
+function FlowerMarker({
+  positions,
+  times,
+  finalConsumed,
+  ready,
+  clock,
+}: {
+  positions: [number, number, number][];
+  times: number[];
+  finalConsumed: number;
+  ready: boolean;
+  clock: React.MutableRefObject<DealClock>;
+}) {
+  const g = useRef<THREE.Group>(null);
+  const gem = useRef<THREE.Mesh>(null);
+  useFrame((state) => {
+    const grp = g.current;
+    if (!grp || !positions.length) return;
+    const c = clock.current;
+    let n = 0;
+    if (c.on) {
+      const el = state.clock.elapsedTime - c.t0;
+      n = times.filter((t) => t <= el).length;
+    } else if (ready || c.done) {
+      n = finalConsumed;
+    }
+    const target = positions[Math.min(n, positions.length - 1)];
+    grp.position.x += (target[0] - grp.position.x) * 0.2;
+    grp.position.z += (target[2] - grp.position.z) * 0.2;
+    grp.position.y = target[1] + 0.75 + Math.sin(state.clock.elapsedTime * 3) * 0.1;
+    if (gem.current) gem.current.rotation.y = state.clock.elapsedTime * 2;
+  });
+  return (
+    <group ref={g} position={positions[0] ?? [0, 1, 0]}>
+      <sprite scale={[1.3, 1.3, 1]}>
+        <spriteMaterial map={glowTex()} color="#ffb7ec" blending={THREE.AdditiveBlending} transparent depthWrite={false} depthTest={false} />
+      </sprite>
+      <mesh ref={gem}>
+        <octahedronGeometry args={[0.26]} />
+        <meshBasicMaterial color="#ff7fd0" />
+      </mesh>
+      <mesh position={[0, -0.45, 0]}>
+        <cylinderGeometry args={[0.025, 0.025, 0.9, 8]} />
+        <meshBasicMaterial color="#ffb7ec" transparent opacity={0.5} blending={THREE.AdditiveBlending} depthWrite={false} />
+      </mesh>
+    </group>
+  );
+}
+
+/** A spinning gold summoning circle on the felt where each pile is about to be called. */
+function MagicCircle({ at, center, clock }: { at: number; center: [number, number, number]; clock: React.MutableRefObject<DealClock> }) {
+  const mesh = useRef<THREE.Mesh>(null);
+  useFrame((state) => {
+    const m = mesh.current;
+    if (!m) return;
+    const el = dealElapsed(clock.current, state.clock.elapsedTime);
+    const u = (el - (at - 0.3)) / 2.4;
+    const on = u > 0 && u < 1;
+    m.visible = on;
+    if (!on) return;
+    (m.material as THREE.MeshBasicMaterial).opacity = Math.sin(Math.PI * u) * 0.95;
+    m.scale.setScalar(0.7 + 0.5 * Math.sin(Math.min(1, u * 1.6) * Math.PI * 0.5));
+    m.rotation.set(-Math.PI / 2, 0, el * 1.6);
+    m.position.y = 0.09;
+  });
+  return (
+    <mesh ref={mesh} position={center} rotation={[-Math.PI / 2, 0, 0]} visible={false} renderOrder={2}>
+      <planeGeometry args={[3.1, 3.1]} />
+      <meshBasicMaterial map={circleTex()} transparent depthWrite={false} depthTest={false} side={THREE.DoubleSide} toneMapped={false} blending={THREE.AdditiveBlending} />
+    </mesh>
+  );
+}
+
+function Table() {
+  return (
+    <group>
+      {/* Clean wooden frame: a warm rim with a lighter top edge */}
+      <mesh position={[0, -0.26, 0]} receiveShadow>
+        <boxGeometry args={[16.4, 0.46, 12.4]} />
+        <meshStandardMaterial color="#7a4b2a" roughness={0.55} />
+      </mesh>
+      <mesh position={[0, -0.02, 0]}>
+        <boxGeometry args={[16.1, 0.08, 12.1]} />
+        <meshStandardMaterial color="#9a6236" roughness={0.45} />
+      </mesh>
+      {/* Felt: one even green, no pattern */}
+      <mesh position={[0, 0.03, 0]} receiveShadow>
+        <boxGeometry args={[15, 0.06, 11]} />
+        <meshStandardMaterial color="#2a7458" roughness={0.9} />
+      </mesh>
+    </group>
+  );
+}
+
+/** Sets the camera distance so the whole table fits, in portrait and landscape. */
+function FitCamera() {
+  const { camera, size } = useThree();
+  useFrame(() => {
+    const aspect = size.width / Math.max(1, size.height);
+    const fovRad = ((camera as THREE.PerspectiveCamera).fov * Math.PI) / 180;
+    const needWidth = 18;
+    const distW = needWidth / (2 * Math.tan(fovRad / 2) * aspect);
+    const d = Math.max(10.5, distW);
+    const target = new THREE.Vector3(0, 0, 0.4);
+    const pos = new THREE.Vector3(0, d * 0.52, d * 0.86).add(target);
+    if (camera.position.distanceTo(pos) > 0.01) {
+      camera.position.copy(pos);
+      camera.lookAt(target);
+    }
+  });
+  return null;
+}
+
+const WIND_NAME: Record<"north" | "east" | "west", string> = { north: "North", east: "East", west: "West" };
+
+// Painted portraits stand behind the three opponents' seats (the desktop layout).
+// The table is drawn at TABLE_SCALE of its design size, which leaves dark-green room around the players.
+const TABLE_SCALE = 0.64;
+// Every tile (wall, racks, melds, discards) is drawn at this fraction of its layout size, around the table centre.
+const TILE_LAYER_SCALE = 0.8;
+const TABLE_SHIFT_Z = 4.4; // the table sits this far toward the viewer
+const PORTRAIT_POS: Record<"north" | "east" | "west", [number, number, number]> = {
+  north: [0, -2.0, -8.6],
+  east: [6.3, -0.5, 0.5],
+  west: [-6.2, -0.5, 0.5],
+};
+
+export function Table3D({
+  view,
+  seatOf,
+  moods,
+  selectedId,
+  onHandTile,
+  portraits = false,
+  handsReady = true,
+  dealing = false,
+  counting = false,
+  flowering = false,
+  castWhere = null,
+}: {
+  view: ClientView;
+  seatOf: Record<"south" | "north" | "west" | "east", Seat>;
+  moods: Record<number, Reaction>;
+  selectedId: string | null;
+  onHandTile: (t: Tile) => void;
+  portraits?: boolean;
+  /** False while the wall rises and the dice roll: hands and discards stay hidden. */
+  handsReady?: boolean;
+  /** True while the slow deal plays: piles fly from the wall and are waved upright. */
+  dealing?: boolean;
+  /** True while the dice sum floats over the roller and hops along the wall to the break. */
+  counting?: boolean;
+  /** True while flowers are laid at each player's left and replacements are summoned from the flower wall. */
+  flowering?: boolean;
+  /** The seat whose avatar is casting the current pile. */
+  castWhere?: "south" | "north" | "west" | "east" | null;
+}) {
+  const dealClock = useRef<DealClock>({ t0: 0, on: false, done: false, round: -1 });
+  const flowerClock = useRef<DealClock>({ t0: 0, on: false, done: false, round: -1 });
+  if (dealClock.current.round !== view.round) {
+    dealClock.current = { t0: 0, on: false, done: false, round: view.round };
+    flowerClock.current = { t0: 0, on: false, done: false, round: view.round };
+  }
+  const you = seatOf.south;
+  const yours = view.players[you];
+
+  // One set of tiles per seat: hidden tiles (or your hand), then melds closer to the centre.
+  // Tiles run along the seat's rack; rackOffset turns a distance along the rack into world space.
+  const seatTiles = (where: "south" | "north" | "west" | "east") => {
+    const seat = seatOf[where];
+    const p = view.players[seat];
+    const pos = SEAT_POS[where];
+    const rot = SEAT_ROT[where];
+    const toCentre = new THREE.Vector3(-pos[0], 0, -pos[2]).normalize();
+    const meldBase: [number, number, number] = [pos[0] + toCentre.x * 1.05, 0, pos[2] + toCentre.z * 1.05];
+    const count = where === "south" ? view.hand.length : Math.min(p.handCount, 16);
+    const isHand = where === "south";
+    const hs = isHand ? handScale(count) : 1;
+    const step = isHand ? HAND_SPACING * hs : TILE_W;
+    const dx = isHand ? HAND_SHIFT_X : 0;
+    const along = (i: number) => handAlong(i, count, step, isHand);
+
+    return (
+      <group key={where}>
+        {where === "south"
+          ? view.hand.map((t, i) => {
+              const off = rackOffset(rot, along(i));
+              return (
+                <Tile3D
+                  key={t.id}
+                  kind={t.kind}
+                  faceUp
+                  position={[pos[0] + dx + off[0], (TILE_D / 2) * hs, pos[2] + off[2]]}
+                  rotation={standYawFor(where)}
+                  upright
+                  scale={hs}
+                  lift={selectedId === t.id}
+                  onPick={() => onHandTile(t)}
+                />
+              );
+            })
+          : Array.from({ length: count }).map((_, i) => {
+              const off = rackOffset(rot, along(i));
+              return (
+                <Tile3D
+                  key={i}
+                  kind={null}
+                  faceUp={false}
+                  position={[pos[0] + dx + off[0], TILE_D / 2, pos[2] + off[2]]}
+                  rotation={standYawFor(where)}
+                  upright
+                />
+              );
+            })}
+        {p.flowers.map((t, i) => (
+          <Tile3D key={`lf-${t.id}`} kind={t.kind} faceUp position={laidSlot(where, i)} rotation={standYawFor(where)} />
+        ))}
+        {p.melds.map((m, mi) => {
+          const meldLen = m.tiles.length;
+          const meldStart = -((meldLen - 1) * TILE_W) / 2;
+          return m.tiles.map((t, ti) => {
+            const along = rackOffset(rot, meldStart + ti * TILE_W + mi * 0);
+            return (
+              <Tile3D
+                key={`${t.id}-${mi}`}
+                kind={t.kind}
+                faceUp={!m.concealed}
+                position={[meldBase[0] + along[0], TILE_Y, meldBase[2] + along[2]]}
+                rotation={rot}
+              />
+            );
+          });
+        })}
+      </group>
+    );
+  };
+
+  // Discards on the felt, in rows of nine.
+  const discards = view.discards.map((d, i) => {
+    const row = Math.floor(i / 9);
+    const col = i % 9;
+    return (
+      <Tile3D
+        key={d.tile.id}
+        kind={d.tile.kind}
+        faceUp
+        position={[(col - 4) * (TILE_W + 0.06), TILE_Y, -1.6 + row * (TILE_D + 0.06)]}
+        rotation={0}
+      />
+    );
+  });
+
+  const seats = ["south", "north", "west", "east"] as const;
+  const showTiles = view.phase.t !== "idle";
+  const handsVisible = showTiles && handsReady;
+
+  // The double wall: 17 stacks a side, two tiles high, shown face down.
+  const deal = useMemo(
+    () => (view.dice ? buildDeal(view, seatOf) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [view.round, view.dice?.[0], view.dice?.[1], view.breakSeat],
+  );
+  const flowerSig = view.players.map((p) => p.flowers.length).join(",");
+  const flowerPlan = useMemo(
+    () => (view.dice ? buildFlowers(view, seatOf) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [view.round, view.dice?.[0], view.dice?.[1], view.breakSeat, flowerSig, view.hand.length],
+  );
+  const deadTotal = view.dice ? (view.dice[0] + view.dice[1]) * 2 : 0;
+  const markerPositions = useMemo(() => {
+    if (!view.dice) return [] as [number, number, number][];
+    return Array.from({ length: deadTotal }, (_, n) => {
+      const b = bonusStackAt(view, seatOf, n);
+      const p = wallTile(b.where, b.stack, 1);
+      return p as [number, number, number];
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view.round, view.dice?.[0], view.dice?.[1], view.breakSeat]);
+  const countPlan = useMemo(
+    () => (view.dice ? buildCount(view, seatOf) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [view.round, view.dice?.[0], view.dice?.[1], view.breakSeat],
+  );
+  const wallNodes = useMemo(() => {
+    const sides: WallSide[] = ["south", "north", "west", "east"];
+    const out: React.ReactElement[] = [];
+    for (const [sideIndex, side] of sides.entries()) {
+      const rot = side === "west" || side === "east" ? Math.PI / 2 : 0;
+      for (let stack = 0; stack < WALL_STACKS; stack++) {
+        for (const level of [0, 1] as const) {
+          out.push(
+            <Tile3D
+              key={`wall-${view.round}-${side}-${stack}-${level}`}
+              kind={null}
+              faceUp={false}
+              position={wallTile(side, stack, level)}
+              rotation={rot}
+              wall
+              scale={WALL_SCALE}
+              rise={{ delay: sideIndex * RISE_SIDE_GAP + stack * RISE_STACK_GAP + level * 0.05, dur: RISE_DUR }}
+              dealClock={dealClock}
+              hideAt={deal?.hide.get(`${side}-${stack}-${level}`)}
+              flowerClock={flowerClock}
+              flowerHideAt={flowerPlan?.hide.get(`${side}-${stack}-${level}`)}
+            />,
+          );
+        }
+      }
+    }
+    return out;
+  }, [view.round, deal, flowerPlan]);
+
+  return (
+    <Canvas shadows dpr={[1, 2]} camera={{ fov: 40, position: [0, 13, 12], near: 0.1, far: 100 }} style={{ width: "100%", height: "100%" }}>
+      <color attach="background" args={["#173a2b"]} />
+      <ambientLight intensity={1.05} />
+      <directionalLight
+        position={[4, 12, 8]}
+        intensity={0.9}
+        castShadow
+        shadow-mapSize={[2048, 2048]}
+        shadow-camera-left={-11}
+        shadow-camera-right={11}
+        shadow-camera-top={9}
+        shadow-camera-bottom={-9}
+        shadow-bias={-0.0008}
+        shadow-radius={4}
+      />
+      <FitCamera />
+      <DealClockSync clock={dealClock} dealing={dealing} />
+      <DealClockSync clock={flowerClock} dealing={flowering} />
+      {/* The whole table (rim, felt, wall, hands, discards) shares one scale, so every
+          coordinate in table-coords.ts stays valid; the portraits sit outside it. */}
+      <group scale={TABLE_SCALE} position={[0, 0, TABLE_SHIFT_Z]}>
+        <Table />
+        {/* Before the round starts the table is empty: no tiles, wall or discards. */}
+        <group scale={TILE_LAYER_SCALE}>
+          {handsVisible && seats.map((w) => seatTiles(w))}
+          {counting && countPlan ? <CountOrb key={`co-${view.round}`} plan={countPlan} /> : null}
+          {dealing && deal?.castTimes.map((c, i) => <MagicCircle key={`mc-${view.round}-${i}`} at={c.at} center={c.center} clock={dealClock} />)}
+          {(dealing || flowering) &&
+            deal?.tiles.map((t) => (
+              <Tile3D
+                key={`${view.round}-${t.key}`}
+                kind={t.kind}
+                faceUp
+                position={[0, 0, 0]}
+                rotation={t.spec.yaw}
+                deal={t.spec}
+                dealClock={dealClock}
+                flowerClock={flowerClock}
+              />
+            ))}
+          {flowering &&
+            flowerPlan?.flowers.map((f) => (
+              <Tile3D key={`${view.round}-${f.key}`} kind={f.spec.kind} faceUp position={[0, 0, 0]} flower={f.spec} flowerClock={flowerClock} />
+            ))}
+          {flowering &&
+            flowerPlan?.replacements.map((t) => (
+              <Tile3D
+                key={`${view.round}-${t.key}`}
+                kind={t.kind}
+                faceUp
+                position={[0, 0, 0]}
+                rotation={t.spec.yaw}
+                deal={t.spec}
+                dealClock={flowerClock}
+              />
+            ))}
+          {flowering &&
+            flowerPlan?.castTimes.map((c, i) => <MagicCircle key={`fc-${view.round}-${i}`} at={c.at} center={[c.center[0], 0.07, c.center[2]]} clock={flowerClock} />)}
+          {showTiles && deal && markerPositions.length ? (
+            <FlowerMarker
+              key={`fm-${view.round}`}
+              positions={markerPositions}
+              times={flowerPlan?.replaceTimes ?? []}
+              finalConsumed={Math.max(0, Math.min(deadTotal - 1, deadTotal - view.deadLeft))}
+              ready={handsReady}
+              clock={flowerClock}
+            />
+          ) : null}
+          {handsVisible && discards}
+          {showTiles && wallNodes}
+        </group>
+      </group>
+      {seats.map((w) => {
+        const seat = seatOf[w];
+        const p = view.players[seat];
+        const r = moods[seat] ?? { talking: false, mood: "calm" as const };
+        if (portraits && w !== "south") {
+          return (
+            <Html key={`pt-${w}`} position={PORTRAIT_POS[w]} center distanceFactor={w === "north" ? 11.25 : 9.45} zIndexRange={[10, 0]}>
+              <div className={`portrait3d is-${w}${castWhere === w ? " casting" : ""}`}>
+                <img src={`/portraits/${w}.png`} alt={p.name} draggable={false} />
+                <i className="cast-orb a" />
+                <i className="cast-orb b" />
+                <span className="portrait3d-plate">
+                  <b>{p.name}</b>
+                  <span>
+                    {WIND_NAME[w]} • {p.chips} chips
+                  </span>
+                </span>
+              </div>
+            </Html>
+          );
+        }
+        return (
+          <Html key={`av-${w}`} position={AVATAR_POS[w]} center distanceFactor={6.5} zIndexRange={[10, 0]}>
+            <div className={`av3d${castWhere === w ? " casting" : ""}`}>
+              <PlayerAvatar name={p.name} mood={r.mood} talking={r.talking} size={60} say={r.say} />
+              <span className="av3d-name">
+                {p.name} · {p.chips}
+              </span>
+            </div>
+          </Html>
+        );
+      })}
+    </Canvas>
+  );
+}

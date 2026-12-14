@@ -1,3 +1,4 @@
+import type { WallPlan } from "./wall-plan";
 export type Suit = "dots" | "bams" | "cracks";
 export type BonusSuit = "wind" | "dragon" | "flower" | "season";
 export type Seat = 0 | 1 | 2 | 3;
@@ -84,17 +85,27 @@ export interface MatchState {
   logSeq: number;
   startedAt: number;
   humanSeat: Seat;
+  /** The mano's stored dice roll for this round, and the wall it broke. */
+  roll: { dice: [number, number]; wallSeat: Seat } | null;
+  /** Round 1 only: the roll-off that chose the first mano. */
+  manoDraw?: ManoDraw;
+}
+
+/** Each pass is the seats still in the roll-off with their dice; the last pass has one winner. */
+export interface ManoDraw {
+  passes: { seat: Seat; dice: [number, number] }[][];
+  winner: Seat;
 }
 
 export type ClientAction =
-  | { type: "deal" }
+  | { type: "deal"; plan?: WallPlan }
   | { type: "draw"; seat: Seat }
   | { type: "discard"; seat: Seat; tileId: string }
   | { type: "claim"; seat: Seat; kind: ClaimKind; chowTileIds?: [string, string] }
   | { type: "pass"; seat: Seat }
   | { type: "secret_kong"; seat: Seat; kind: Kind }
   | { type: "sagasa"; seat: Seat; meldIndex: number }
-  | { type: "next_round" };
+  | { type: "next_round"; plan?: WallPlan };
 
 export interface PublicPlayer {
   id: string;
@@ -115,9 +126,13 @@ export interface ClientView {
   phase: Phase;
   wallLeft: number;
   deadLeft: number;
+  dice: [number, number] | null;
+  breakSeat: Seat | null;
   log: LogLine[];
   round: number;
+  seed: number;
   dealer: Seat;
+  manoDraw: ManoDraw | null;
   legalClaims: Claim[];
   canSecretKong: Kind[];
   canSagasa: number[];
@@ -127,4 +142,4 @@ export interface ClientView {
 export const SEAT_WIND = ["East", "South", "West", "North"] as const;
 export const SEAT_LABEL = ["Mano", "South", "West", "North"] as const;
 export const STARTING_CHIPS = 500;
-export const HOUSE_NAMES = ["Rosa", "Jun", "Liza"] as const;
+export const HOUSE_NAMES = ["Orlan", "Jun", "Liza"] as const;

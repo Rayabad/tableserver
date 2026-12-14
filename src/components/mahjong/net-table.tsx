@@ -3,7 +3,8 @@ import { MahjongTable } from "@/components/mahjong/table";
 import { Button } from "@/components/ui/button";
 import { pickAiAction } from "@/lib/mahjong/ai";
 import { sfxClaim, sfxDiscard, sfxWin, unlockAudio } from "@/lib/mahjong/audio";
-import { createMatch, reduce, selectView } from "@/lib/mahjong/engine";
+import { createMatch, drawMano, nextDealInfo, reduce, selectView } from "@/lib/mahjong/engine";
+import { fetchWallPlan } from "@/lib/mahjong/wall-client";
 import type { ClientAction, ClientView, MatchState, Seat } from "@/lib/mahjong/types";
 import { HOUSE_NAMES } from "@/lib/mahjong/types";
 import { useP2PRoom } from "@/lib/multiplayer/use-p2p-room";
@@ -43,6 +44,13 @@ export function NetTable({
   const [copied, setCopied] = useState(false);
   const [roster, setRoster] = useState<{ id: string; name: string; seat: Seat }[]>([]);
   const matchRef = useRef<MatchState | null>(null);
+  // Secret only the host holds; the server gives the stored wall to whoever shows it.
+  const wallKey = useRef(
+    typeof crypto !== "undefined" && crypto.randomUUID
+      ? crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "")
+      : String(Math.random()).slice(2) + String(Date.now()) + "0000000000000000",
+  );
+  const dealing = useRef(false);
   const seatByPeer = useRef(new Map<string, Seat>());
   const p2pRef = useRef(p2p);
   p2pRef.current = p2p;
@@ -62,13 +70,23 @@ export function NetTable({
   );
 
   const applyHost = useCallback(
-    (action: ClientAction) => {
+    (action: ClientAction, planFetched = false) => {
       const cur = matchRef.current;
       if (!cur) return;
+      if (action.type === "next_round" && !planFetched) {
+        // The next wall comes from the database; a guest can never supply one.
+        if (cur.phase.t !== "result" || dealing.current) return;
+        dealing.current = true;
+        const { round, dealer } = nextDealInfo(cur);
+        void fetchWallPlan(`mesa-${code}`, wallKey.current, round, dealer).then((plan) => {
+          dealing.current = false;
+          applyHost(plan ? { type: "next_round", plan } : { type: "next_round" }, true);
+        });
+        return;
+      }
       const prev = cur.phase.t;
       const next = reduce(cur, action, performance.now());
       if (next === cur) return;
-      if (action.type === "discard") sfxDiscard();
       if (action.type === "claim") sfxClaim();
       if (next.phase.t === "result" && prev !== "result") sfxWin();
       matchRef.current = next;
@@ -76,7 +94,7 @@ export function NetTable({
       setSelectedId(null);
       pushViews(next);
     },
-    [pushViews],
+    [pushViews, code],
   );
 
   useEffect(() => {
@@ -109,7 +127,9 @@ export function NetTable({
           const seat = seatByPeer.current.get(from);
           if (seat == null || data.action.type === "deal") return;
           if ("seat" in data.action && data.action.seat !== seat) return;
-          applyHost(data.action);
+          // Walls come only from the server through the host, never from a guest.
+          const { plan: _ignored, ...safe } = data.action as ClientAction & { plan?: unknown };
+          applyHost(safe as ClientAction);
         }
       } else {
         if (data.t === "sync") {
@@ -131,10 +151,10 @@ export function NetTable({
 
   useEffect(() => {
     if (role !== "host" || !match) return;
-    let raf = 0;
-    const loop = (now: number) => {
+    const id = window.setInterval(() => {
+      const now = performance.now();
       const cur = matchRef.current;
-      if (cur) {
+      if (cur && !animating.current) {
         const phase = cur.phase;
         if (phase.t === "claims" && now >= phase.deadline && phase.humanSeats[0] != null) {
           applyHost({ type: "pass", seat: phase.humanSeats[0] });
@@ -149,14 +169,22 @@ export function NetTable({
           if (action) applyHost(action);
         }
       }
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    }, 150);
+    return () => window.clearInterval(id);
   }, [role, match, applyHost]);
 
-  function deal(fillHouse: boolean) {
+  const animating = useRef(false);
+  const onAnimating = useCallback((b: boolean) => {
+    animating.current = b;
+  }, []);
+
+  async function deal(fillHouse: boolean) {
+    if (dealing.current) return;
+    dealing.current = true;
     unlockAudio();
+    const seed = (Date.now() ^ (Math.random() * 0xffff)) >>> 0;
+    const plan = await fetchWallPlan(`mesa-${code}`, wallKey.current, 1, drawMano(seed).winner);
+    dealing.current = false;
     const extras = [1, 2, 3].map((s) => {
       const seat = s as Seat;
       const guest = roster.find((r) => r.seat === seat);
@@ -169,8 +197,8 @@ export function NetTable({
     });
     const now = performance.now();
     const dealt = reduce(
-      createMatch({ seed: (Date.now() ^ (Math.random() * 0xffff)) >>> 0, humanName: name, now, extras }),
-      { type: "deal" },
+      createMatch({ seed, humanName: name, now, extras }),
+      plan ? { type: "deal", plan } : { type: "deal" },
       now,
     );
     matchRef.current = dealt;
@@ -250,6 +278,7 @@ export function NetTable({
 
   return (
     <MahjongTable
+      onAnimating={onAnimating}
       view={view}
       selectedId={selectedId}
       onSelect={setSelectedId}

@@ -1,7 +1,6 @@
 import { scoreWin, settlePayments } from "./scoring";
 import {
   countKinds,
-  createWall,
   isBonus,
   isSuited,
   rankOf,
@@ -16,6 +15,7 @@ import type {
   ClientAction,
   ClientView,
   Kind,
+  ManoDraw,
   MatchState,
   Player,
   PublicPlayer,
@@ -25,6 +25,9 @@ import type {
 } from "./types";
 import { HOUSE_NAMES, STARTING_CHIPS } from "./types";
 import { isWinningHand, winningTiles } from "./win";
+import { mulberry32 } from "./tiles";
+import { dealFromPlan, isValidPlan, planFromSeed } from "./wall-plan";
+import type { WallPlan } from "./wall-plan";
 
 const AI_THINK_MS = 720;
 const CLAIM_HUMAN_MS = 8000;
@@ -311,24 +314,32 @@ function resolveQueued(
   return goDiscard(state, claim.seat, now);
 }
 
-function dealWall(state: MatchState, now: number): MatchState {
-  const tiles = createWall(state.seed + state.round * 997);
-  state.dead = tiles.slice(0, 16);
-  state.wall = tiles.slice(16);
+/** Round number and mano the next deal will use (for fetching a stored wall). */
+export function nextDealInfo(state: MatchState): { round: number; dealer: Seat } {
+  if (state.phase.t !== "result") return { round: state.round, dealer: state.dealer };
+  const winner = state.phase.result.winner;
+  const dealer = winner != null && winner !== state.dealer ? seatOf(state.dealer + 1) : state.dealer;
+  return { round: state.round + 1, dealer };
+}
+
+function dealWall(state: MatchState, now: number, given?: WallPlan): MatchState {
+  const plan = isValidPlan(given) ? given : planFromSeed(state.seed + state.round * 997);
+  const dealt = dealFromPlan(plan, state.dealer);
+  state.dead = dealt.dead;
+  state.roll = { dice: plan.dice, wallSeat: dealt.breakInfo.wallSeat };
+  state.wall = dealt.wall;
   state.discards = [];
   for (const p of state.players) {
     p.hand = [];
     p.flowers = [];
     p.melds = [];
   }
-  for (let i = 0; i < 16; i++) {
-    for (let s = 0; s < 4; s++) {
-      const t = state.wall.pop();
-      if (t) state.players[s as Seat].hand.push(t);
-    }
-  }
-  const extra = state.wall.pop();
-  if (extra) state.players[state.dealer].hand.push(extra);
+  for (const p of state.players) p.hand = dealt.hands[p.seat];
+  const extra = dealt.hands[state.dealer][dealt.hands[state.dealer].length - 1];
+  pushLog(
+    state,
+    `${state.players[state.dealer].name} rolls ${dealt.breakInfo.total} and breaks ${state.players[dealt.breakInfo.wallSeat].name}'s wall.`,
+  );
   replaceAllFlowers(state);
   for (const p of state.players) p.hand = sortHand(p.hand);
 
@@ -339,6 +350,21 @@ function dealWall(state: MatchState, now: number): MatchState {
   }
   pushLog(state, `Round ${state.round}. ${dealer.name} is mano.`);
   return goDiscard(state, state.dealer, now);
+}
+
+/** Everyone rolls two dice; the highest total is mano. Ties roll again. Pure and seeded. */
+export function drawMano(seed: number): ManoDraw {
+  const rnd = mulberry32((seed ^ 0x9e3779b9) >>> 0);
+  const die = () => 1 + Math.floor(rnd() * 6);
+  const passes: ManoDraw["passes"] = [];
+  let seats: Seat[] = [0, 1, 2, 3];
+  for (let i = 0; i < 8 && seats.length > 1; i++) {
+    const pass = seats.map((seat) => ({ seat, dice: [die(), die()] as [number, number] }));
+    passes.push(pass);
+    const top = Math.max(...pass.map((r) => r.dice[0] + r.dice[1]));
+    seats = pass.filter((r) => r.dice[0] + r.dice[1] === top).map((r) => r.seat);
+  }
+  return { passes, winner: seats[0] };
 }
 
 export function createMatch(opts: {
@@ -375,19 +401,22 @@ export function createMatch(opts: {
     };
   };
   const players: MatchState["players"] = [make(0), make(1), make(2), make(3)];
+  const manoDraw = drawMano(opts.seed);
   return {
     seed: opts.seed,
+    manoDraw,
     wall: [],
     dead: [],
     discards: [],
     players,
-    dealer: 0,
+    dealer: manoDraw.winner,
     round: 1,
     phase: { t: "idle" },
     log: [],
     logSeq: 0,
     startedAt: opts.now ?? 0,
     humanSeat: 0,
+    roll: null,
   };
 }
 
@@ -400,7 +429,7 @@ export function reduce(state: MatchState, action: ClientAction, now: number): Ma
     if (phase.t === "result") {
       /* next_round handles this */
     }
-    if (phase.t === "idle") return dealWall(next, now);
+    if (phase.t === "idle") return dealWall(next, now, action.plan);
     return state;
   }
 
@@ -410,7 +439,7 @@ export function reduce(state: MatchState, action: ClientAction, now: number): Ma
     if (winner != null && winner !== next.dealer) next.dealer = seatOf(next.dealer + 1);
     next.round += 1;
     next.seed = (next.seed + 17 + next.round * 13) >>> 0;
-    return dealWall(next, now);
+    return dealWall(next, now, action.plan);
   }
 
   if (action.type === "draw") {
@@ -562,9 +591,13 @@ export function selectView(state: MatchState, you: Seat): ClientView {
     phase: state.phase,
     wallLeft: state.wall.length,
     deadLeft: state.dead.length,
+    dice: state.roll?.dice ?? null,
+    breakSeat: state.roll?.wallSeat ?? null,
     log: state.log,
     round: state.round,
+    seed: state.seed,
     dealer: state.dealer,
+    manoDraw: state.round === 1 ? (state.manoDraw ?? null) : null,
     legalClaims,
     canSecretKong,
     canSagasa,

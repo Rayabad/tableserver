@@ -76,7 +76,6 @@ export const useMahjong = create<MahjongStore>((set, get) => ({
     const prevPhase = match.phase.t;
     const next = reduce(match, action, performance.now());
     if (next === match) return;
-    if (action.type === "discard") sfxDiscard();
     if (action.type === "claim") sfxClaim();
     if (next.phase.t === "result" && prevPhase !== "result") sfxWin();
     set({ match: next, view: derive(next, next.humanSeat), selectedId: null });
