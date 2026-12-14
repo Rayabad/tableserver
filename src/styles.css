@@ -1201,3 +1201,20 @@
 
 /* A tile you switched off for the chow: dimmed and still, click again to turn it back on. */
 .tile-btn.claim-off { opacity: .45; filter: grayscale(.6); }
+
+/* While a win is being celebrated the result card waits; this small pill lets you bring it up early. */
+.result-skip {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 40;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(10, 20, 16, 0.7);
+  color: #fff;
+  font-size: 13px;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+}
+.result-skip:hover { background: rgba(10, 20, 16, 0.9); }

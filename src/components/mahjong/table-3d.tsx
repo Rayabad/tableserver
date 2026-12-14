@@ -27,7 +27,7 @@ function rigLook(w: "north" | "west" | "east", at: "pile" | "north" | "west" | "
 }
 import type { ClientView, Seat, Tile } from "@/lib/mahjong/types";
 import { HAND_SHIFT_X, HAND_SPACING, WALL_SCALE, discardSlot, handScale, WALL_STACKS, handAlong, wallTile, type WallSide } from "@/components/mahjong/table-coords";
-import { chimeDealCast, chimeDealDone, chimeDealFly, chimeDealStand } from "@/lib/mahjong/audio";
+import { chimeBreak, chimeCountEnd, chimeCountFloat, chimeCountHop, chimeCountLeap, chimeDealCast, chimeDealDone, chimeDealFly, chimeDealStand, chimeFlip, chimeFlower, chimeJoin, chimePixel, chimeReveal, chimeSwoosh, chimeThrow, chimeYourTurn } from "@/lib/mahjong/audio";
 import { COUNT_HOP, COUNT_LEAP, COUNT_LEVITATE, bonusStackAt, breakPoint, buildCount, buildDeal, buildFlowers, laidSlot, standYawFor, type CountPlan, type DealSpec, type FlowerSpec } from "@/components/mahjong/deal-anim";
 
 /** Shared clock for the deal: `t0` is when it began (three.js seconds); `done` once it is over. */
@@ -366,12 +366,13 @@ function Tile3D({
           });
         }
       }
-      if (!revealed && el >= deal.revealAt) setRevealed(true);
+      if (!revealed && el >= deal.revealAt) { setRevealed(true); chimeFlip(); }
       return;
     }
     if (flower && flowerClock) {
       const el = dealElapsed(flowerClock.current, state.clock.elapsedTime);
       applyFlower(g, flower, el);
+      if (el >= flower.start && !dealSnd.current.fly) { dealSnd.current.fly = true; chimeFlower(); }
       const sp = sparks.current;
       if (sp) {
         sp.visible = el >= flower.start && el < flower.start + flower.fly + 0.3;
@@ -499,6 +500,7 @@ function CountOrb({ plan }: { plan: CountPlan }) {
   const hist = useRef<THREE.Vector3[]>([]);
   const [label, setLabel] = useState<string>(String(plan.total));
   const lastLabel = useRef(label);
+  const leapSnd = useRef(false);
   useFrame((state) => {
     const g = group.current;
     if (!g) return;
@@ -548,8 +550,12 @@ function CountOrb({ plan }: { plan: CountPlan }) {
     if (text !== lastLabel.current) {
       lastLabel.current = text;
       setLabel(text);
+      if (text === "✦") chimeCountEnd();
+      else if (text !== String(plan.total) || el > COUNT_LEVITATE + COUNT_LEAP) chimeCountHop(parseInt(text, 10) || 1);
     }
+    if (el >= COUNT_LEVITATE && !leapSnd.current) { leapSnd.current = true; chimeCountLeap(); }
   });
+  useEffect(() => { chimeCountFloat(); }, []);
   return (
     <group ref={group} position={plan.home}>
       <sprite ref={orb}>
@@ -625,7 +631,7 @@ const THROW_HOLD = 1.0;
 const THROW_FALL = 0.55;
 const JOIN_FLY = 0.8;
 const DRAW_RISE = 1.4;
-const DRAW_HOLD = 3.0;
+const DRAW_HOLD = 6.2; // 0.4 s turn over + 5 s of feeling out the face + a short look; a click ends it sooner
 const DRAW_INTO = 0.9;
 /** Your draw: the tile leaves the wall face down, turns over high above the table, shows itself for three seconds, then slides to your rack. */
 function DrawFly({ kind, from, onDone }: { kind: string; from: [number, number, number]; onDone: () => void }) {
@@ -636,12 +642,58 @@ function DrawFly({ kind, from, onDone }: { kind: string; from: [number, number, 
   const t0 = useRef<number | null>(null);
   const done = useRef(false);
   const hover: [number, number, number] = [0, 2.5, 1.0];
+  useEffect(() => { chimeSwoosh(); }, []);
+  // The face is felt out "pixel by pixel": a sage mask lies over the face and is cleared cell by cell, like a
+  // fingertip reading the grooves of a tile, with the freshest cells glowing gold.
+  const reveal = useMemo(() => {
+    const CW = 24, CH = 34;
+    const canvas = document.createElement("canvas");
+    canvas.width = CW;
+    canvas.height = CH;
+    const c2 = canvas.getContext("2d")!;
+    const paintMask = () => {
+      c2.clearRect(0, 0, CW, CH);
+      c2.fillStyle = "#5e9b5e";
+      c2.fillRect(0, 0, CW, CH);
+      c2.fillStyle = "#4d8a50";
+      for (let y = 1; y < CH; y += 2) c2.fillRect(0, y, CW, 1);
+    };
+    paintMask();
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const order = Array.from({ length: CW * CH }, (_, i) => ({ i, k: Math.floor(i / CW) + Math.random() * 9 }))
+      .sort((a, b) => a.k - b.k)
+      .map((o) => o.i);
+    return { CW, CH, c2, tex, order, done: 0, mat: null as THREE.MeshBasicMaterial | null };
+  }, []);
+  const maskMesh = useRef<THREE.Mesh>(null);
+  const holdEnd = useRef(DRAW_RISE + DRAW_HOLD);
+  const skipped = useRef(false);
+  const clockNow = useRef(0);
+  // A click anywhere shows the whole face at once and drops the tile into your hand.
+  useEffect(() => {
+    const skip = () => { skipped.current = true; };
+    window.addEventListener("pointerdown", skip, true);
+    return () => window.removeEventListener("pointerdown", skip, true);
+  }, []);
   const to: [number, number, number] = [SEAT_POS.south[0], 0.9, SEAT_POS.south[2] + 1.6];
   useFrame((state) => {
     const grp = g.current;
     if (!grp || done.current) return;
     if (t0.current == null) t0.current = state.clock.elapsedTime;
     const el = state.clock.elapsedTime - t0.current;
+    clockNow.current = el;
+    if (skipped.current && el >= DRAW_RISE && holdEnd.current > el + 0.5) {
+      // show the finished face for a heartbeat, then drop into the hand
+      holdEnd.current = el + 0.5;
+      reveal.done = reveal.order.length;
+      reveal.c2.clearRect(0, 0, reveal.CW, reveal.CH);
+      reveal.tex.needsUpdate = true;
+      chimeReveal();
+    }
     const clamp = (u: number) => Math.min(1, Math.max(0, u));
     let pos: [number, number, number];
     let tilt: number;
@@ -660,16 +712,41 @@ function DrawFly({ kind, from, onDone }: { kind: string; from: [number, number, 
       tilt = 0.95 * k;
       sc = 1 + 1.1 * k;
       glowOn = k * 0.8;
-      showFace = u > 0.5;
-      flip = Math.max(0.06, Math.abs(Math.cos(Math.PI * clamp((u - 0.35) / 0.3))));
-    } else if (el < DRAW_RISE + DRAW_HOLD) {
+      showFace = false; // it rises face down
+    } else if (el < holdEnd.current) {
       const h = el - DRAW_RISE;
+      const fu = clamp(h / 0.4);
+      flip = Math.max(0.06, Math.abs(Math.cos(Math.PI * fu))); // turns over, the face still hidden under the mask
+      showFace = fu > 0.5;
+      const p = clamp((h - 0.45) / 5.0);
+      const target = Math.floor(p * reveal.order.length);
+      if (target > reveal.done) {
+        const { c2, CW, CH, order } = reveal;
+        for (let n = reveal.done; n < target; n++) {
+          const idx = order[n], cx = idx % CW, cy = Math.floor(idx / CW);
+          c2.clearRect(cx, cy, 1, 1);
+          c2.fillStyle = "rgba(255,226,138,0.85)";
+          c2.fillRect(cx, cy, 1, 1);
+          const old = n - 60;
+          if (old >= 0) c2.clearRect(order[old] % CW, Math.floor(order[old] / CW), 1, 1);
+        }
+        reveal.done = target;
+        void CH;
+        reveal.tex.needsUpdate = true;
+        chimePixel(p);
+        if (target >= order.length) {
+          c2.clearRect(0, 0, CW, CH);
+          reveal.tex.needsUpdate = true;
+          chimeReveal();
+        }
+      }
+      if (maskMesh.current) maskMesh.current.visible = reveal.done < reveal.order.length;
       pos = [hover[0] + Math.sin(h * 1.3) * 0.12, hover[1] + Math.sin(h * 2.6) * 0.1, hover[2]];
       tilt = 0.95;
       sc = 2.1;
       glowOn = 0.8 + 0.2 * Math.sin(h * 7);
     } else {
-      const u = clamp((el - DRAW_RISE - DRAW_HOLD) / DRAW_INTO);
+      const u = clamp((el - holdEnd.current) / DRAW_INTO);
       const k = u * u * (3 - 2 * u);
       pos = [hover[0] + (to[0] - hover[0]) * k, hover[1] + (to[1] - hover[1]) * k, hover[2] + (to[2] - hover[2]) * k];
       tilt = 0.95 * (1 - k * 0.5);
@@ -697,6 +774,10 @@ function DrawFly({ kind, from, onDone }: { kind: string; from: [number, number, 
       </group>
       <group ref={face} visible={false}>
         <Tile3D kind={kind} faceUp position={[0, 0, 0]} rotation={0} />
+        <mesh ref={maskMesh} position={[0, TILE_H / 2 + 0.006, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={4}>
+          <planeGeometry args={[TILE_W - 0.05, TILE_D - 0.05]} />
+          <meshBasicMaterial map={reveal.tex} transparent depthWrite={false} toneMapped={false} />
+        </mesh>
       </group>
       <sprite ref={glow} position={[0, -0.5, 0]} renderOrder={-1}>
         <spriteMaterial map={glowTex()} color="#ffe28a" blending={THREE.AdditiveBlending} transparent depthWrite={false} depthTest />
@@ -724,6 +805,7 @@ function DiscardThrow({
   onJoined: (at: [number, number, number]) => void;
   onDone: () => void;
 }) {
+  useEffect(() => { chimeThrow(); }, []);
   const g = useRef<THREE.Group>(null);
   const glow = useRef<THREE.Sprite>(null);
   const t0 = useRef<number | null>(null);
@@ -804,6 +886,7 @@ function JoinCelebration({ at, onDone }: { at: [number, number, number]; onDone:
       }),
     [],
   );
+  useEffect(() => { chimeJoin(); }, []);
   const refs = useRef<(THREE.Sprite | null)[]>([]);
   const ring = useRef<THREE.Mesh>(null);
   const t0 = useRef<number | null>(null);
@@ -850,6 +933,7 @@ function JoinCelebration({ at, onDone }: { at: [number, number, number]; onDone:
 /** The break: a gold bar laid across the top of the wall where the draw wall begins, with a bobbing arrow and a small label. */
 function BreakMarker({ pos, dir }: { pos: [number, number, number]; dir: [number, number, number] }) {
   const arrow = useRef<THREE.Group>(null);
+  useEffect(() => { chimeBreak(); }, []);
   useFrame((state) => {
     if (arrow.current) arrow.current.position.y = 1.0 + Math.sin(state.clock.elapsedTime * 2.6) * 0.1;
   });
@@ -1158,6 +1242,7 @@ export function Table3D({
   const turnWhere = turnSeat === null ? null : (seats.find((w) => seatOf[w] === turnSeat) ?? null);
   // counters that change once per turn / per call, so each one fires a fresh hand gesture
   const turnN = useRef(0), lastTurnW = useRef<string | null>(null), castN = useRef(0), lastCastW = useRef<string | null>(null);
+  useEffect(() => { if (turnWhere === "south") chimeYourTurn(); }, [turnWhere]);
   if (turnWhere !== lastTurnW.current) { lastTurnW.current = turnWhere; if (turnWhere) turnN.current++; }
   if (castWhere !== lastCastW.current) { lastCastW.current = castWhere ?? null; if (castWhere) castN.current++; }
   const turnSparks = (

@@ -889,9 +889,27 @@ export function MahjongTable({
       </div>
 
       {view.phase.t === "result" ? (
-        <ResultOverlay view={view} onNext={() => onAction({ type: "next_round" })} onLeave={onLeave} />
+        <DelayedResult key={`res-${view.round}`} view={view} onNext={() => onAction({ type: "next_round" })} onLeave={onLeave} />
       ) : null}
     </div>
+  );
+}
+
+/** A win gets its celebration (balloon, dance and tune) to itself; the result card waits until it is over. */
+const CELEBRATION_MS = 7800;
+function DelayedResult({ view, onNext, onLeave }: { view: ClientView; onNext: () => void; onLeave: () => void }) {
+  const won = view.phase.t === "result" && view.phase.result.winner != null;
+  const [show, setShow] = useState(!won);
+  useEffect(() => {
+    if (show) return;
+    const id = window.setTimeout(() => setShow(true), CELEBRATION_MS);
+    return () => window.clearTimeout(id);
+  }, [show]);
+  if (show) return <ResultOverlay view={view} onNext={onNext} onLeave={onLeave} />;
+  return (
+    <button type="button" className="result-skip" onClick={() => setShow(true)}>
+      Show result
+    </button>
   );
 }
 

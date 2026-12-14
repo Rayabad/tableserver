@@ -14,6 +14,17 @@ function getCtx(): AudioContext | null {
   return ctx;
 }
 
+// Browsers keep sound blocked until the player touches the page. Unlock on the very first touch, wherever it lands.
+if (typeof window !== "undefined") {
+  const arm = () => {
+    unlockAudio();
+    if (ctx && ctx.state === "running") {
+      for (const ev of ["pointerdown", "keydown", "touchstart", "click"]) window.removeEventListener(ev, arm, true);
+    }
+  };
+  for (const ev of ["pointerdown", "keydown", "touchstart", "click"]) window.addEventListener(ev, arm, true);
+}
+
 export function unlockAudio() {
   const c = getCtx();
   if (!c) return;
@@ -198,26 +209,95 @@ export function chimeDealFly() {
   if (!dealGate(70)) return;
   const walk = [0, 2, 4, 3, 5, 4, 6, 5, 7, 6, 4, 5];
   const n = walk[dealStep++ % walk.length];
-  bell(PENTA[n], 0, 0.45, 0.07);
+  bell(PENTA[n], 0, 0.5, 0.2);
 }
 /** A tile stands up in the rack: a soft, higher bell. */
 export function chimeDealStand() {
   if (!dealGate(60)) return;
   const n = 4 + (dealStep++ % 5);
-  bell(PENTA[n], 0, 0.55, 0.06);
-  bell(PENTA[n - 2], 0.05, 0.4, 0.035);
+  bell(PENTA[n], 0, 0.6, 0.2);
+  bell(PENTA[n - 2], 0.05, 0.45, 0.12);
 }
 /** A magic circle opens over a pile: a warm three-note swell. */
 export function chimeDealCast() {
-  bell(PENTA[0], 0, 1.1, 0.14);
-  bell(PENTA[2], 0.09, 1.1, 0.12);
-  bell(PENTA[4], 0.18, 1.3, 0.12);
+  bell(PENTA[0], 0, 1.1, 0.26);
+  bell(PENTA[2], 0.09, 1.1, 0.24);
+  bell(PENTA[4], 0.18, 1.3, 0.24);
 }
 /** Every hand is arranged: a shimmering finish. */
 export function chimeDealDone() {
-  [3, 4, 5, 6, 7, 8].forEach((n, i) => bell(PENTA[n], i * 0.07, 1.2, 0.13));
-  bell(PENTA[2], 0.45, 1.6, 0.12);
-  bell(PENTA[5], 0.45, 1.6, 0.1);
+  [3, 4, 5, 6, 7, 8].forEach((n, i) => bell(PENTA[n], i * 0.07, 1.2, 0.24));
+  bell(PENTA[2], 0.45, 1.6, 0.22);
+  bell(PENTA[5], 0.45, 1.6, 0.2);
+}
+
+/* ---- More whimsy: one small sound for every animation on the table ---- */
+let lastFlip = 0;
+/** A tile turns face up in the rack: a glassy little "tink". */
+export function chimeFlip() {
+  const now = Date.now();
+  if (now - lastFlip < 55) return;
+  lastFlip = now;
+  bell(PENTA[5 + (dealStep++ % 4)], 0, 0.35, 0.16);
+}
+/** Something swoops through the air (a drawn tile): a quick rising glide of sparkles. */
+export function chimeSwoosh() {
+  [2, 4, 6].forEach((n, i) => bell(PENTA[n], i * 0.055, 0.5, 0.18));
+}
+/** A discard is thrown: a quick falling glide. */
+export function chimeThrow() {
+  [6, 4, 3].forEach((n, i) => bell(PENTA[n], i * 0.05, 0.45, 0.17));
+}
+/** A flower tile is spirited away: a bright little harp flick. */
+export function chimeFlower() {
+  [1, 3, 5, 7].forEach((n, i) => bell(PENTA[n], i * 0.045, 0.7, 0.18));
+}
+/** The dice total floats up over the roller. */
+export function chimeCountFloat() {
+  bell(PENTA[2], 0, 1.0, 0.2);
+  bell(PENTA[4], 0.12, 1.0, 0.18);
+}
+/** The counter leaps onto the wall. */
+export function chimeCountLeap() {
+  [3, 5, 7, 8].forEach((n, i) => bell(PENTA[n], i * 0.06, 0.5, 0.2));
+}
+/** The counter lands on stack number k: each hop is one step higher up the scale. */
+export function chimeCountHop(k: number) {
+  bell(PENTA[Math.min(8, 1 + (k % 8))], 0, 0.5, 0.22);
+}
+/** The counter reaches the break point. */
+export function chimeCountEnd() {
+  [4, 6, 8].forEach((n, i) => bell(PENTA[n], i * 0.08, 1.4, 0.24));
+  bell(PENTA[2], 0, 1.6, 0.18);
+}
+/** The break marker appears. */
+export function chimeBreak() {
+  bell(PENTA[7], 0, 0.9, 0.2);
+  bell(PENTA[4], 0.1, 0.9, 0.16);
+}
+/** A claimed tile joins its new set in a burst of sparkles. */
+export function chimeJoin() {
+  [5, 6, 7, 8, 7].forEach((n, i) => bell(PENTA[n], i * 0.05, 0.8, 0.2));
+}
+/** It is your turn: two soft rising dings. */
+export function chimeYourTurn() {
+  bell(PENTA[4], 0, 0.6, 0.18);
+  bell(PENTA[6], 0.11, 0.8, 0.2);
+}
+
+/** One tiny "pixel" tick while a drawn tile's face is felt out; the pitch climbs with the progress (0..1). */
+let lastPixelTick = 0;
+export function chimePixel(progress: number) {
+  const now = Date.now();
+  if (now - lastPixelTick < 75) return;
+  lastPixelTick = now;
+  const n = Math.min(PENTA.length - 1, Math.floor(progress * (PENTA.length - 1)));
+  bell(PENTA[n], 0, 0.28, 0.1);
+}
+/** The face is fully revealed: a bright flourish. */
+export function chimeReveal() {
+  [4, 6, 7, 8].forEach((n, i) => bell(PENTA[n], i * 0.06, 1.0, 0.24));
+  bell(PENTA[2], 0, 1.2, 0.16);
 }
 
 /** A short plucked note (triangle with a quick decay) for the celebration tune. */
