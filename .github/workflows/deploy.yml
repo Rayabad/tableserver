@@ -23,6 +23,31 @@ jobs:
       # Plain vite build, same as the manual deploy. No database is touched.
       - run: npx vite build
 
+      # TEMPORARY diagnostic (branch ci-diagnose only). Prints non-secret facts:
+      # the key's public fingerprint, the username length, and how the server
+      # answers the key. Nothing here prints a secret value.
+      - name: Diagnose SSH login
+        continue-on-error: true
+        env:
+          SSH_KEY: ${{ secrets.CPANEL_SSH_KEY }}
+          SSH_HOST: ${{ secrets.CPANEL_HOST }}
+          SSH_USER: ${{ secrets.CPANEL_USER }}
+          SSH_PORT: ${{ secrets.CPANEL_PORT }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/diag_key
+          chmod 600 ~/.ssh/diag_key
+          echo "username length: ${#SSH_USER}"
+          echo "port set: $([ -n "$SSH_PORT" ] && echo yes || echo no)"
+          echo "key first line: $(head -n1 ~/.ssh/diag_key | cut -c1-30)"
+          echo "key line count: $(wc -l < ~/.ssh/diag_key)"
+          echo "--- fingerprint of the key stored in the secret ---"
+          ssh-keygen -lf ~/.ssh/diag_key || echo "ssh-keygen could not read the key"
+          echo "--- how the server answers ---"
+          ssh -v -i ~/.ssh/diag_key -p "${SSH_PORT:-22}" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=accept-new "$SSH_USER@$SSH_HOST" "echo connected" 2>&1 \
+            | grep -Ei "offering public key|authentications that can continue|server accepts key|permission denied|identity file|no such identity|Authenticated to|load key|debug1: Remote protocol" || true
+          rm -f ~/.ssh/diag_key
+
       - name: Upload to cPanel over SSH
         env:
           SSH_KEY: ${{ secrets.CPANEL_SSH_KEY }}
