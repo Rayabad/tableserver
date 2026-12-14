@@ -86,7 +86,7 @@ export interface MatchState {
   startedAt: number;
   humanSeat: Seat;
   /** The mano's stored dice roll for this round, and the wall it broke. */
-  roll: { dice: [number, number]; wallSeat: Seat } | null;
+  roll: { dice: [number, number]; wallSeat: Seat; reversed: boolean } | null;
   /** Round 1 only: the roll-off that chose the first mano. */
   manoDraw?: ManoDraw;
 }
@@ -128,6 +128,8 @@ export interface ClientView {
   deadLeft: number;
   dice: [number, number] | null;
   breakSeat: Seat | null;
+  /** True when the count started at the left end of the broken wall and the draw runs clockwise. */
+  breakReversed: boolean;
   log: LogLine[];
   round: number;
   seed: number;

@@ -70,6 +70,16 @@ const CCW: Where[] = ["south", "east", "north", "west"];
 const STACK_FORWARD: Record<Where, boolean> = { south: true, west: true, north: false, east: false };
 const RING_STACKS = 18; // 36 tiles a wall in the stored plan; the picture draws 17 stacks
 
+/** The count and the draw run with the ring (counting from the wall's right end) or against it (from its left end). */
+function runDir(view: ClientView): 1 | -1 {
+  return view.breakReversed ? -1 : 1;
+}
+/** The stack the count starts on: the right or left end of the broken wall. */
+function runStart(view: ClientView): number {
+  const bs = (view.breakSeat ?? 1) as number;
+  return runDir(view) === 1 ? bs * RING_STACKS : bs * RING_STACKS + 16;
+}
+
 /** Where a ring stack (0-71) is drawn on the table. */
 function ringStack(s: number, whereOfSeat: Record<number, Where>): { where: Where; stack: number } {
   const n = ((s % 72) + 72) % 72;
@@ -96,8 +106,8 @@ export function buildDeal(
   const whereOfSeat: Record<number, Where> = {};
   for (const w of CCW) whereOfSeat[seatOf[w] as number] = w;
   const total = view.dice ? view.dice[0] + view.dice[1] : 7;
-  const breakSeat = (view.breakSeat ?? 1) as number;
-  const startStack = breakSeat * RING_STACKS + total;
+  const dir = runDir(view);
+  const startStack = runStart(view) + dir * total;
 
   const tiles: DealTile[] = [];
   const hide = new Map<string, number>();
@@ -147,7 +157,7 @@ export function buildDeal(
     const lastBlockOfSeat = DEAL_BLOCK0 + (4 + (b % 4)) * DEAL_BLOCK_GAP;
     const standAt = lastBlockOfSeat + AFTER_BLOCK;
     for (let s = 0; s < 4; s++) {
-      const rs = ringStack(startStack + b * 4 + s, whereOfSeat);
+      const rs = ringStack(startStack + dir * (b * 4 + s), whereOfSeat);
       for (let l = 0; l < 2; l++) {
         const delay = s * STACK_GAP + l * LEVEL_GAP;
         mark(rs.where, rs.stack, l, t0 + delay);
@@ -183,7 +193,7 @@ export function buildDeal(
   const dealerWhere = whereOfSeat[view.dealer as number];
   if (dealerWhere === "south" && view.hand.length > 16) {
     const t0 = DEAL_BLOCK0 + 8 * DEAL_BLOCK_GAP;
-    const rs = ringStack(startStack + 32, whereOfSeat);
+    const rs = ringStack(startStack + dir * 32, whereOfSeat);
     mark(rs.where, rs.stack, 1, t0);
     const slot = slotFor("south", 16, view.hand.length);
     tiles.push({
@@ -227,10 +237,9 @@ export function buildCount(view: ClientView, seatOf: Record<Where, Seat>): Count
   const whereOfSeat: Record<number, Where> = {};
   for (const w of CCW) whereOfSeat[seatOf[w] as number] = w;
   const total = view.dice[0] + view.dice[1];
-  const breakSeat = (view.breakSeat ?? 1) as number;
   const path: V3[] = [];
   for (let k = 0; k < total; k++) {
-    const rs = ringStack(breakSeat * RING_STACKS + k, whereOfSeat);
+    const rs = ringStack(runStart(view) + runDir(view) * k, whereOfSeat);
     const p = wallTile(rs.where, rs.stack, 1);
     path.push([p[0], p[1] + 0.8, p[2]]);
   }
@@ -246,8 +255,9 @@ export function breakPoint(view: ClientView, seatOf: Record<Where, Seat>): { pos
   const whereOfSeat: Record<number, Where> = {};
   for (const w of CCW) whereOfSeat[seatOf[w] as number] = w;
   const total = view.dice[0] + view.dice[1];
-  const start = ((view.breakSeat ?? 1) as number) * RING_STACKS + total;
-  const a = ringStack(start - 1, whereOfSeat);
+  const dir = runDir(view);
+  const start = runStart(view) + dir * total;
+  const a = ringStack(start - dir, whereOfSeat);
   const b = ringStack(start, whereOfSeat);
   const pa = wallTile(a.where, a.stack, 1);
   const pb = wallTile(b.where, b.stack, 1);
@@ -286,8 +296,9 @@ export function bonusStackAt(view: ClientView, seatOf: Record<Where, Seat>, n: n
   const whereOfSeat: Record<number, Where> = {};
   for (const w of CCW) whereOfSeat[seatOf[w] as number] = w;
   const total = view.dice ? view.dice[0] + view.dice[1] : 7;
-  const startStack = ((view.breakSeat ?? 1) as number) * RING_STACKS + total;
-  const rs = ringStack(startStack - 1 - Math.floor(n / 2), whereOfSeat);
+  const dir = runDir(view);
+  const startStack = runStart(view) + dir * total;
+  const rs = ringStack(startStack - dir * (1 + Math.floor(n / 2)), whereOfSeat);
   return { where: rs.where, stack: rs.stack, level: (n % 2 === 0 ? 1 : 0) as 0 | 1 };
 }
 

@@ -1,8 +1,8 @@
 /**
  * The wall as a real table has it: 144 tiles in a ring of four walls (36 tiles
- * each, 18 stacks of two). The mano rolls two dice. The roll picks one of the
- * three walls that is not theirs and counts that many stacks from the start of
- * it; that point is the break. Tiles before the break (the counted stacks)
+ * each, 18 stacks of two). The mano rolls two dice. One of the four walls is
+ * chosen at random (see pickFor) and the roll counts that many stacks from its
+ * left or right end; that point is the break. Tiles before the break (the counted stacks)
  * are the bonus wall for flower replacements. Tiles from the break onward are
  * the draw wall, dealt 8 at a time starting with the mano, then each player
  * counter-clockwise, twice (16 each). The mano then takes one more tile.
@@ -28,6 +28,8 @@ export interface WallBreak {
   wallSeat: Seat;
   /** Index in `order` of the first tile of the draw wall. */
   breakIndex: number;
+  /** True when the count starts at the wall's left end and runs against the ring (clockwise); false: from the right end, with the ring. */
+  reversed: boolean;
 }
 
 export function tileFromId(id: string): Tile {
@@ -50,11 +52,32 @@ export function isValidPlan(plan: unknown): plan is WallPlan {
   return true;
 }
 
-/** Which wall is broken, and where, for a given roll and mano. */
-export function breakFor(dice: [number, number], dealer: Seat): WallBreak {
-  const total = dice[0] + dice[1];
-  const wallSeat = ((dealer + 1 + ((total - 1) % 3)) % 4) as Seat;
-  return { total, wallSeat, breakIndex: wallSeat * WALL_SIDE + total * 2 };
+/**
+ * The mano's choice of wall and of the end to count from. It comes out of the shuffle itself, so it is random,
+ * replayable from the stored ring, and needs nothing extra stored. Four walls to choose from: the mano's own,
+ * the right one, the one opposite, the left one. The count then starts at the left or the right end of it.
+ */
+export function pickFor(plan: Pick<WallPlan, "order">): { wallRel: 0 | 1 | 2 | 3; fromLeft: boolean } {
+  let h = 2166136261;
+  for (const id of plan.order) {
+    for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619) >>> 0;
+  }
+  h = (h ^ (h >>> 15)) >>> 0;
+  return { wallRel: (h % 4) as 0 | 1 | 2 | 3, fromLeft: ((h >>> 2) & 1) === 1 };
+}
+
+/**
+ * Which wall is broken, and where. Seen from the table, the ring runs to the left (counter-clockwise), so counting
+ * from the RIGHT end of a wall runs with the ring and counting from the LEFT end runs against it. The draw carries
+ * on the way the count went.
+ */
+export function breakFor(plan: Pick<WallPlan, "order" | "dice">, dealer: Seat): WallBreak {
+  const total = plan.dice[0] + plan.dice[1];
+  const { wallRel, fromLeft } = pickFor(plan);
+  const wallSeat = ((dealer + wallRel) % 4) as Seat;
+  const reversed = fromLeft;
+  const breakIndex = reversed ? (wallSeat + 1) * WALL_SIDE - total * 2 : wallSeat * WALL_SIDE + total * 2;
+  return { total, wallSeat, breakIndex, reversed };
 }
 
 /** A fresh shuffled ring and a dice roll from any random source. */
@@ -79,11 +102,15 @@ export interface DealtWall {
 }
 
 export function dealFromPlan(plan: WallPlan, dealer: Seat): DealtWall {
-  const breakInfo = breakFor(plan.dice, dealer);
-  const start = breakInfo.wallSeat * WALL_SIDE;
-  const tiles = plan.order.map(tileFromId);
-  const dead = tiles.slice(start, breakInfo.breakIndex);
-  const draw = tiles.slice(breakInfo.breakIndex).concat(tiles.slice(0, start));
+  const breakInfo = breakFor(plan, dealer);
+  // Run the ring away from the mano: backwards when the broken wall is the one just before the mano's.
+  const ring = plan.order.map(tileFromId);
+  const tiles = breakInfo.reversed ? ring.slice().reverse() : ring;
+  const seatPos = breakInfo.reversed ? 3 - breakInfo.wallSeat : breakInfo.wallSeat;
+  const start = seatPos * WALL_SIDE;
+  const breakAt = start + breakInfo.total * 2;
+  const dead = tiles.slice(start, breakAt);
+  const draw = tiles.slice(breakAt).concat(tiles.slice(0, start));
   const hands: DealtWall["hands"] = [[], [], [], []];
   let at = 0;
   for (let pass = 0; pass < 2; pass++) {

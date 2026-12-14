@@ -326,7 +326,7 @@ function dealWall(state: MatchState, now: number, given?: WallPlan): MatchState 
   const plan = isValidPlan(given) ? given : planFromSeed(state.seed + state.round * 997);
   const dealt = dealFromPlan(plan, state.dealer);
   state.dead = dealt.dead;
-  state.roll = { dice: plan.dice, wallSeat: dealt.breakInfo.wallSeat };
+  state.roll = { dice: plan.dice, wallSeat: dealt.breakInfo.wallSeat, reversed: dealt.breakInfo.reversed };
   state.wall = dealt.wall;
   state.discards = [];
   for (const p of state.players) {
@@ -338,7 +338,7 @@ function dealWall(state: MatchState, now: number, given?: WallPlan): MatchState 
   const extra = dealt.hands[state.dealer][dealt.hands[state.dealer].length - 1];
   pushLog(
     state,
-    `${state.players[state.dealer].name} rolls ${dealt.breakInfo.total} and breaks ${state.players[dealt.breakInfo.wallSeat].name}'s wall.`,
+    `${state.players[state.dealer].name} rolls ${dealt.breakInfo.total} and counts from the ${dealt.breakInfo.reversed ? "left" : "right"} end of ${dealt.breakInfo.wallSeat === state.dealer ? "their own" : `${state.players[dealt.breakInfo.wallSeat].name}'s`} wall.`,
   );
   replaceAllFlowers(state);
   for (const p of state.players) p.hand = sortHand(p.hand);
@@ -593,6 +593,7 @@ export function selectView(state: MatchState, you: Seat): ClientView {
     deadLeft: state.dead.length,
     dice: state.roll?.dice ?? null,
     breakSeat: state.roll?.wallSeat ?? null,
+    breakReversed: state.roll?.reversed ?? false,
     log: state.log,
     round: state.round,
     seed: state.seed,

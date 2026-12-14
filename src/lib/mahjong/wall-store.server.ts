@@ -112,7 +112,7 @@ async function save(room: string, round: number, dealer: Seat, keyHash: string, 
     return;
   }
   await ensureSchema();
-  const b = breakFor(plan.dice, dealer);
+  const b = breakFor(plan, dealer);
   await getPool().query(
     `INSERT IGNORE INTO mesa_walls
       (room, round_no, dealer, key_hash, die1, die2, wall_seat, break_index, tile_order, created_ms)
