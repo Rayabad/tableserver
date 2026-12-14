@@ -485,17 +485,23 @@ export function reduce(state: MatchState, action: ClientAction, now: number): Ma
     if (!phase.humanSeats.includes(action.seat)) return state;
     const p = next.players[action.seat];
     const legal = collectClaims(p, phase.tile, phase.from);
-    const match = legal.find((c) => {
+    let match = legal.find((c) => {
       if (c.kind !== action.kind) return false;
       if (c.kind === "chow") {
         if (!action.chowTileIds || !c.chowTiles) return true;
-        return (
-          action.chowTileIds.includes(c.chowTiles[0].id) &&
-          action.chowTileIds.includes(c.chowTiles[1].id)
-        );
+        // Any two copies from the hand will do, as long as their kinds make the same run.
+        const want = action.chowTileIds.map((id) => p.hand.find((t) => t.id === id));
+        if (want.length !== 2 || !want[0] || !want[1] || want[0].id === want[1].id) return false;
+        const kinds = [want[0].kind, want[1].kind].sort().join();
+        return [c.chowTiles[0].kind, c.chowTiles[1].kind].sort().join() === kinds;
       }
       return true;
     });
+    if (match && match.kind === "chow" && action.chowTileIds && match.chowTiles) {
+      const a = p.hand.find((t) => t.id === action.chowTileIds![0]);
+      const b = p.hand.find((t) => t.id === action.chowTileIds![1]);
+      if (a && b) match = { ...match, chowTiles: [a, b] };
+    }
     if (!match) return state;
     const queued = [...phase.queued, match];
     return resolveQueued(next, phase.from, phase.tile, queued, now);

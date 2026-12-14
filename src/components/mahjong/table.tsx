@@ -357,20 +357,33 @@ export function MahjongTable({
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
   };
+  // Chow options: use copies that are NOT inside a complete set when you hold a spare, so a chow never breaks a house by accident.
+  const chowChoices = useMemo(() => {
+    return chows.map((c) => {
+      const used = new Set<string>();
+      const tiles = (c.chowTiles ?? []).map((orig) => {
+        const free = arranged.find((t) => t.kind === orig.kind && !used.has(t.id) && !houses.ids.has(t.id));
+        const pick = free ?? arranged.find((t) => t.id === orig.id) ?? orig;
+        used.add(pick.id);
+        return pick;
+      }) as [Tile, Tile];
+      return { claim: c, tiles, breaksHouse: tiles.some((t) => houses.ids.has(t.id)) };
+    });
+  }, [chows, arranged, houses]);
   // Pong / chow on offer: the hand tiles it would use glow and wiggle. If they already sit in a complete set of yours, you may want to pass.
   const claimUse = useMemo(() => {
     const use = new Set<string>();
     if (!claiming) return use;
     const last = view.discards[view.discards.length - 1]?.tile;
     for (const c of claims) {
-      if (c.kind === "chow" && c.chowTiles) c.chowTiles.forEach((t) => use.add(t.id));
+      if (c.kind === "chow") chowChoices.find((x) => x.claim === c)?.tiles.forEach((t) => use.add(t.id));
       if ((c.kind === "pung" || c.kind === "kong") && last) {
         let n = 0;
         for (const t of arranged) if (t.kind === last.kind && n < (c.kind === "pung" ? 2 : 3)) (use.add(t.id), n++);
       }
     }
     return use;
-  }, [claiming, claims, view.discards, arranged]);
+  }, [claiming, claims, view.discards, arranged, chowChoices]);
   const claimBreaksHouse = [...claimUse].some((id) => houses.ids.has(id));
   const doDiscard = (id: string) => {
     if (drawFly) return;
@@ -428,14 +441,14 @@ export function MahjongTable({
   }, [isResult]);
 
   const doChow = () => {
-    if (chows.length > 1) setChowPick(true);
+    if (chowChoices.length > 1) setChowPick(true);
     else {
-      const c = chows[0];
+      const c = chowChoices[0];
       onAction({
         type: "claim",
         seat: you,
         kind: "chow",
-        chowTileIds: c?.chowTiles ? [c.chowTiles[0].id, c.chowTiles[1].id] : undefined,
+        chowTileIds: c ? [c.tiles[0].id, c.tiles[1].id] : undefined,
       });
     }
   };
@@ -723,18 +736,7 @@ export function MahjongTable({
           ))}
           {claiming || has("mahjong") || mode3d ? (
             <div className="claim-group">
-              <Button variant="claim" className={cn(claiming && has("chow") && "claim-blink")} disabled={!has("chow")} onClick={() => {
-                if (chows.length > 1) setChowPick(true);
-                else {
-                  const c = chows[0];
-                  onAction({
-                    type: "claim",
-                    seat: you,
-                    kind: "chow",
-                    chowTileIds: c?.chowTiles ? [c.chowTiles[0].id, c.chowTiles[1].id] : undefined,
-                  });
-                }
-              }}>
+              <Button variant="claim" className={cn(claiming && has("chow") && "claim-blink")} disabled={!has("chow")} onClick={doChow}>
                 Chow
               </Button>
               <Button
@@ -780,22 +782,23 @@ export function MahjongTable({
 
         {chowPick ? (
           <div className="chow-pick">
-            {chows.map((c, i) => (
+            {chowChoices.map((c, i) => (
               <button
                 key={i}
                 type="button"
-                className="chow-option"
+                className={cn("chow-option", c.breaksHouse && "chow-warn")}
+                title={c.breaksHouse ? "Uses a tile from a complete set" : "Chow with these tiles"}
                 onClick={() => {
                   onAction({
                     type: "claim",
                     seat: you,
                     kind: "chow",
-                    chowTileIds: c.chowTiles ? [c.chowTiles[0].id, c.chowTiles[1].id] : undefined,
+                    chowTileIds: [c.tiles[0].id, c.tiles[1].id],
                   });
                   setChowPick(false);
                 }}
               >
-                {c.chowTiles?.map((t) => (
+                {c.tiles.map((t) => (
                   <MahjongTile key={t.id} tile={t} size="meld" />
                 ))}
                 {claimTile ? <MahjongTile tile={claimTile} size="meld" /> : null}
