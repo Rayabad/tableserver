@@ -3,7 +3,7 @@ import { DiceRoll } from "@/components/mahjong/dice-roll";
 import { landTile, rememberFlight, takeFlight } from "@/components/mahjong/tile-motion";
 import { sfxTileClack } from "@/lib/mahjong/audio";
 import { PlayerAvatar, useSeatMoods, type Reaction } from "@/components/mahjong/avatar";
-import { Table3D } from "@/components/mahjong/table-3d";
+import { RISE_TOTAL_MS, Table3D } from "@/components/mahjong/table-3d";
 import { Button } from "@/components/ui/button";
 import { MahjongTile } from "@/components/mahjong/tile";
 import { labelKind } from "@/lib/mahjong/tiles";
@@ -181,15 +181,22 @@ export function MahjongTable({
 
   // Dice roll once at the start of each round: when the table shows a fresh deal
   // (no discards yet). Joining a game mid-round does not roll.
-  const [rolling, setRolling] = useState(false);
+  // On the 3D table the wall rises first, then the dice roll, then the hands show.
+  const [stage, setStage] = useState<"ready" | "rising" | "rolling">("ready");
+  const rolling = stage === "rolling";
   const rolledKey = useRef<string | null>(null);
   useEffect(() => {
     const key = `${view.round}-${view.seed}`;
     if (view.phase.t !== "idle" && view.discards.length === 0 && rolledKey.current !== key) {
       rolledKey.current = key;
-      setRolling(true);
+      setStage(mode3d ? "rising" : "rolling");
     }
-  }, [view.round, view.seed, view.phase.t, view.discards.length]);
+  }, [view.round, view.seed, view.phase.t, view.discards.length, mode3d]);
+  useEffect(() => {
+    if (stage !== "rising") return;
+    const id = window.setTimeout(() => setStage("rolling"), RISE_TOTAL_MS);
+    return () => window.clearTimeout(id);
+  }, [stage]);
 
   // Remember where a tile started so its landing can slide from there.
   const doDiscard = (id: string) => {
@@ -313,6 +320,7 @@ export function MahjongTable({
               selectedId={selectedId}
               onHandTile={onHandTile}
               portraits={portraits}
+              handsReady={stage === "ready"}
             />
           </div>
         ) : null}
@@ -343,7 +351,8 @@ export function MahjongTable({
             key={`${view.round}-${view.seed}`}
             seed={view.seed}
             round={view.round}
-            onDone={() => setRolling(false)}
+            values={view.dice}
+            onDone={() => setStage("ready")}
           />
         ) : null}
       </div>

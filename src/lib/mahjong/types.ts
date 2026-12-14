@@ -1,3 +1,4 @@
+import type { WallPlan } from "./wall-plan";
 export type Suit = "dots" | "bams" | "cracks";
 export type BonusSuit = "wind" | "dragon" | "flower" | "season";
 export type Seat = 0 | 1 | 2 | 3;
@@ -84,17 +85,19 @@ export interface MatchState {
   logSeq: number;
   startedAt: number;
   humanSeat: Seat;
+  /** The mano's stored dice roll for this round, and the wall it broke. */
+  roll: { dice: [number, number]; wallSeat: Seat } | null;
 }
 
 export type ClientAction =
-  | { type: "deal" }
+  | { type: "deal"; plan?: WallPlan }
   | { type: "draw"; seat: Seat }
   | { type: "discard"; seat: Seat; tileId: string }
   | { type: "claim"; seat: Seat; kind: ClaimKind; chowTileIds?: [string, string] }
   | { type: "pass"; seat: Seat }
   | { type: "secret_kong"; seat: Seat; kind: Kind }
   | { type: "sagasa"; seat: Seat; meldIndex: number }
-  | { type: "next_round" };
+  | { type: "next_round"; plan?: WallPlan };
 
 export interface PublicPlayer {
   id: string;
@@ -115,6 +118,8 @@ export interface ClientView {
   phase: Phase;
   wallLeft: number;
   deadLeft: number;
+  dice: [number, number] | null;
+  breakSeat: Seat | null;
   log: LogLine[];
   round: number;
   seed: number;

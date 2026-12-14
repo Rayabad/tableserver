@@ -44,10 +44,13 @@ function Cube({ cubeRef }: { cubeRef: React.RefObject<HTMLDivElement | null> }) 
 export function DiceRoll({
   seed,
   round,
+  values: given,
   onDone,
 }: {
   seed: number;
   round: number;
+  /** The stored roll to land on; without it the dice follow the seed. */
+  values?: [number, number] | null;
   onDone: () => void;
 }) {
   const outerRefs = [useRef<HTMLDivElement>(null), useRef<HTMLDivElement>(null)];
@@ -56,7 +59,7 @@ export function DiceRoll({
 
   useEffect(() => {
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-    const values = diceValues(seed, round);
+    const values = given ?? diceValues(seed, round);
     const tracks: DieTrack[] = values.map((v, i) =>
       simulateDie(seed + i * 977 + 1, v, reduce ? 0.02 : 1.5),
     );

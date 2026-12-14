@@ -135,6 +135,14 @@ function tileSlab(height: number): RoundedBoxGeometry {
   return g;
 }
 
+// How far below its resting height a rising tile starts: its top is under the felt.
+const RISE_DEPTH = 0.7;
+// The walls come up one side after another, stack by stack, each tile in under a second.
+const RISE_SIDE_GAP = 0.5;
+const RISE_STACK_GAP = 0.06;
+const RISE_DUR = 0.7;
+export const RISE_TOTAL_MS = (3 * RISE_SIDE_GAP + 16 * RISE_STACK_GAP + 0.05 + RISE_DUR) * 1000 + 250;
+
 function Tile3D({
   kind,
   faceUp,
@@ -144,6 +152,7 @@ function Tile3D({
   onPick,
   wall = false,
   scale = 1,
+  rise,
 }: {
   kind: string | null;
   faceUp: boolean;
@@ -153,6 +162,8 @@ function Tile3D({
   onPick?: () => void;
   wall?: boolean;
   scale?: number;
+  /** Comes up through the felt from below the table: starts after `delay` seconds and takes `dur`. */
+  rise?: { delay: number; dur: number };
 }) {
   // Wall tiles show more cream body beneath the green backing than hand tiles do.
   const backRatio = wall ? 0.2 : 0.35;
@@ -178,15 +189,32 @@ function Tile3D({
   const back = getBackMat();
 
   // Selected tiles rise a little: ease toward the target height each frame.
-  useFrame(() => {
+  const born = useRef<number | null>(null);
+  const risen = useRef(!rise);
+  useFrame((state) => {
     const g = group.current;
     if (!g) return;
+    if (!risen.current && rise) {
+      if (born.current == null) born.current = state.clock.elapsedTime;
+      const t = Math.min(1, Math.max(0, (state.clock.elapsedTime - born.current - rise.delay) / rise.dur));
+      const ease = 1 - Math.pow(1 - t, 3);
+      g.visible = t > 0;
+      g.position.y = position[1] - RISE_DEPTH * (1 - ease);
+      if (t >= 1) risen.current = true;
+      return;
+    }
     const target = position[1] + (lift ? 0.45 : 0);
     g.position.y += (target - g.position.y) * 0.25;
   });
 
   return (
-    <group ref={group} position={[position[0], position[1], position[2]]} rotation={[0, rotation, 0]} scale={scale}>
+    <group
+      ref={group}
+      position={[position[0], rise ? position[1] - RISE_DEPTH : position[1], position[2]]}
+      visible={!rise}
+      rotation={[0, rotation, 0]}
+      scale={scale}
+    >
       <mesh
         position={[0, -TILE_H / 2 + (TILE_H * backRatio) / 2, 0]}
         castShadow
@@ -280,6 +308,7 @@ export function Table3D({
   selectedId,
   onHandTile,
   portraits = false,
+  handsReady = true,
 }: {
   view: ClientView;
   seatOf: Record<"south" | "north" | "west" | "east", Seat>;
@@ -287,6 +316,8 @@ export function Table3D({
   selectedId: string | null;
   onHandTile: (t: Tile) => void;
   portraits?: boolean;
+  /** False while the wall rises and the dice roll: hands and discards stay hidden. */
+  handsReady?: boolean;
 }) {
   const you = seatOf.south;
   const yours = view.players[you];
@@ -374,31 +405,33 @@ export function Table3D({
 
   const seats = ["south", "north", "west", "east"] as const;
   const showTiles = view.phase.t !== "idle";
+  const handsVisible = showTiles && handsReady;
 
   // The double wall: 17 stacks a side, two tiles high, shown face down.
   const wallNodes = useMemo(() => {
     const sides: WallSide[] = ["south", "north", "west", "east"];
     const out: React.ReactElement[] = [];
-    for (const side of sides) {
+    for (const [sideIndex, side] of sides.entries()) {
       const rot = side === "west" || side === "east" ? Math.PI / 2 : 0;
       for (let stack = 0; stack < WALL_STACKS; stack++) {
         for (const level of [0, 1] as const) {
           out.push(
             <Tile3D
-              key={`wall-${side}-${stack}-${level}`}
+              key={`wall-${view.round}-${side}-${stack}-${level}`}
               kind={null}
               faceUp={false}
               position={wallTile(side, stack, level)}
               rotation={rot}
               wall
               scale={WALL_SCALE}
+              rise={{ delay: sideIndex * RISE_SIDE_GAP + stack * RISE_STACK_GAP + level * 0.05, dur: RISE_DUR }}
             />,
           );
         }
       }
     }
     return out;
-  }, []);
+  }, [view.round]);
 
   return (
     <Canvas shadows dpr={[1, 2]} camera={{ fov: 40, position: [0, 13, 12], near: 0.1, far: 100 }} style={{ width: "100%", height: "100%" }}>
@@ -423,8 +456,8 @@ export function Table3D({
         <Table />
         {/* Before the round starts the table is empty: no tiles, wall or discards. */}
         <group scale={TILE_LAYER_SCALE}>
-          {showTiles && seats.map((w) => seatTiles(w))}
-          {showTiles && discards}
+          {handsVisible && seats.map((w) => seatTiles(w))}
+          {handsVisible && discards}
           {showTiles && wallNodes}
         </group>
       </group>
