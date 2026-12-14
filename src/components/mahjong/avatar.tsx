@@ -139,8 +139,9 @@ export function PlayerAvatar({
  * has one, else English. Each player gets a slightly different pitch so the
  * table sounds like different people. Respects the mute button.
  */
+const SPOKEN_CALLS = false; // v16: calls show as a balloon only, no voice
 function speakCall(text: string, name: string) {
-  if (typeof window === "undefined" || !("speechSynthesis" in window) || isMuted()) return;
+  if (!SPOKEN_CALLS || typeof window === "undefined" || !("speechSynthesis" in window) || isMuted()) return;
   const synth = window.speechSynthesis;
   const voices = synth.getVoices();
   const voice = voices.find((v) => v.lang.toLowerCase().startsWith("fil")) ?? voices.find((v) => v.lang.toLowerCase().startsWith("en")) ?? null;

@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { pickAiAction } from "./ai";
 import { createMatch, reduce, selectView } from "./engine";
-import { sfxClaim, sfxDiscard, sfxWin, unlockAudio } from "./audio";
+import { chimeClaim, chimeDiscard, chimeDraw, chimeWin, unlockAudio } from "./audio";
 import type { ClientAction, ClientView, MatchState, Seat } from "./types";
 import { runWinSelfTest } from "./win";
 
@@ -76,8 +76,10 @@ export const useMahjong = create<MahjongStore>((set, get) => ({
     const prevPhase = match.phase.t;
     const next = reduce(match, action, performance.now());
     if (next === match) return;
-    if (action.type === "claim") sfxClaim();
-    if (next.phase.t === "result" && prevPhase !== "result") sfxWin();
+    if (action.type === "claim") chimeClaim();
+    if (action.type === "draw") chimeDraw();
+    if (action.type === "discard") chimeDiscard();
+    if (next.phase.t === "result" && prevPhase !== "result") chimeWin();
     set({ match: next, view: derive(next, next.humanSeat), selectedId: null });
   },
   selectTile: (id) => set({ selectedId: id }),

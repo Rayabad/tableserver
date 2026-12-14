@@ -1155,8 +1155,8 @@
 /* v15: side characters sit back from the table; fade away the table/rack baked into their art */
 .portrait3d.is-east.is-rig .rig-portrait canvas,
 .portrait3d.is-west.is-rig .rig-portrait canvas {
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 74%);
-  mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 74%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 80%, transparent 94%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 80%, transparent 94%);
 }
 .portrait3d.is-east.is-rig .portrait3d-plate,
 .portrait3d.is-west.is-rig .portrait3d-plate { top: 70%; }
@@ -1165,3 +1165,6 @@
 .portrait3d .portrait-say { animation-duration: 2.8s; font-size: 28px; padding: 10px 18px; border-radius: 18px; box-shadow: 0 4px 14px rgba(0,0,0,.5); }
 .portrait3d.is-east .portrait-say { top: 4%; left: 40%; }
 .portrait3d.is-west .portrait-say { top: 4%; left: 60%; }
+
+/* v16: no name tags over the characters (names stay in the scores panel) */
+.portrait3d .portrait3d-plate { display: none; }

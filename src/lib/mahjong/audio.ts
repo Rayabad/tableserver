@@ -121,3 +121,64 @@ export function sfxWin() {
 export function sfxFlower() {
   beep(880, 0.06, "sine", 0.14);
 }
+
+/* ---- Magic chimes: the game's own sparkle sounds for tile events ---- */
+
+/** One glassy bell note: a pure tone plus two bright inharmonic partials, with a long soft tail. */
+function bell(freq: number, when: number, dur: number, gain: number) {
+  const c = getCtx();
+  if (!c || !master || muted || c.state === "suspended") return;
+  const t = c.currentTime + when;
+  const parts: Array<[number, number, number]> = [
+    [1, 1, 1],
+    [2.76, 0.32, 0.55],
+    [5.4, 0.12, 0.3],
+  ];
+  for (const [mult, amp, decay] of parts) {
+    const osc = c.createOscillator();
+    const g = c.createGain();
+    osc.type = "sine";
+    osc.frequency.value = freq * mult;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain * amp, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur * decay);
+    osc.connect(g);
+    g.connect(master);
+    osc.start(t);
+    osc.stop(t + dur * decay + 0.03);
+    osc.onended = () => {
+      osc.disconnect();
+      g.disconnect();
+    };
+  }
+}
+
+// A pentatonic scale (C major pentatonic) so any combination of chimes sounds pleasant.
+const PENTA = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98];
+
+/** Draw (Bunot): two soft rising notes. */
+export function chimeDraw() {
+  bell(PENTA[2], 0, 0.5, 0.2);
+  bell(PENTA[4], 0.07, 0.6, 0.16);
+}
+
+/** Discard: one bright falling sparkle. */
+export function chimeDiscard() {
+  const i = 3 + Math.floor(Math.random() * 3);
+  bell(PENTA[i], 0, 0.7, 0.22);
+  bell(PENTA[i - 2], 0.09, 0.5, 0.12);
+}
+
+/** Claim (Chow/Pong/Kang): a rising three-note flourish. */
+export function chimeClaim() {
+  bell(PENTA[3], 0, 0.6, 0.22);
+  bell(PENTA[5], 0.08, 0.6, 0.22);
+  bell(PENTA[7], 0.16, 0.9, 0.24);
+}
+
+/** Win: a full shimmering run up the scale. */
+export function chimeWin() {
+  [0, 2, 3, 4, 5, 6, 7, 8].forEach((n, i) => bell(PENTA[n], i * 0.1, 1.4, 0.24));
+  bell(PENTA[4], 0.9, 1.8, 0.2);
+  bell(PENTA[8], 0.9, 1.8, 0.2);
+}
