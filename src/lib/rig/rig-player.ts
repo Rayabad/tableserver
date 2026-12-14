@@ -213,6 +213,15 @@ export class RigPlayer {
       this.nextGest -= dt;
       if (this.nextGest <= 0) {
         this.nextGest = 1.2 + Math.random() * 2.2;
+        if (this.gestT < 0 && !inp.talking && Math.random() < 0.3) {
+          // idle fidget: a little tap or a small reach now and then, so the hands never look frozen
+          const idle = ["tap", "tap", "reach"].filter((g) => this.gest[g]);
+          if (idle.length) {
+            this.gestCur = idle[Math.floor(Math.random() * idle.length)];
+            this.gestT = 0;
+            this.gestHold = 0.5 + Math.random() * 0.5;
+          }
+        }
         if (this.gestT < 0 && inp.talking) {
           const pool = ["speak", "speak", "speak", "point", "reach", "tap"].filter((g) => this.gest[g]);
           if (pool.length) {
@@ -258,6 +267,11 @@ export class RigPlayer {
     for (const [key, m] of Object.entries(this.pose)) m.alpha = this.poseW[key] ?? 0;
     const lc = Math.max(laugh, 0);
     const eyeClosed = Math.max(eyes, lc > 0.5 ? 0 : 0);
+    // Dissolve the resting painting out as a pose / gesture frame takes over, otherwise its hands and profile
+    // show through wherever the new frame is transparent and the character looks doubled.
+    const cover = Math.max(posed, gestAmt);
+    const sm = Math.min(1, Math.max(0, (cover - 0.55) / 0.45));
+    this.base.alpha = 1 - sm * sm * (3 - 2 * sm);
     const keep = (1 - posed) * (1 - gestAmt); // expression patches are drawn for the front-facing head only
     this.setVis("closed", Math.min(1, eyeClosed) * (1 - wink) * (1 - lc) * keep, dt, 40);
     this.setVis("wink", wink * (1 - lc) * keep, dt, 30);

@@ -1149,6 +1149,10 @@ export function Table3D({
   // Whose turn it is: the seat that must draw or discard glows with a little magic.
   const turnSeat = view.phase.t === "draw" || view.phase.t === "discard" ? view.phase.seat : null;
   const turnWhere = turnSeat === null ? null : (seats.find((w) => seatOf[w] === turnSeat) ?? null);
+  // counters that change once per turn / per call, so each one fires a fresh hand gesture
+  const turnN = useRef(0), lastTurnW = useRef<string | null>(null), castN = useRef(0), lastCastW = useRef<string | null>(null);
+  if (turnWhere !== lastTurnW.current) { lastTurnW.current = turnWhere; if (turnWhere) turnN.current++; }
+  if (castWhere !== lastCastW.current) { lastCastW.current = castWhere ?? null; if (castWhere) castN.current++; }
   const turnSparks = (
     <>
       <i className="turn-aura" />
@@ -1332,8 +1336,8 @@ export function Table3D({
                     mood={r.mood}
                     lookX={rigLook(w, throwing ? "pile" : turnWhere && turnWhere !== w ? turnWhere : "pile").x}
                     lookY={rigLook(w, throwing ? "pile" : turnWhere && turnWhere !== w ? turnWhere : "pile").y}
-                    gesture={throwing && turnWhere === w ? "push" : undefined}
-                    gestureId={throwing ? [...throwing.id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7) : undefined}
+                    gesture={throwing && turnWhere === w ? "push" : castWhere === w ? "point" : turnWhere === w ? "reach" : undefined}
+                    gestureId={throwing && turnWhere === w ? [...throwing.id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7) : castWhere === w ? 1000 + castN.current : turnN.current}
                   />
                 ) : (
                   <PortraitFace where={w} src={`/portraits/${w}.png`} alt={p.name} talking={r.talking} mood={r.mood} gaze={throwing ? "pile" : turnWhere && turnWhere !== w ? turnWhere : "pile"} />
