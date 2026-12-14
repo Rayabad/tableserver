@@ -1053,7 +1053,7 @@ const TABLE_SCALE = 0.64;
 const TILE_LAYER_SCALE = 0.8;
 const TABLE_SHIFT_Z = 4.4; // the table sits this far toward the viewer
 const PORTRAIT_POS: Record<"north" | "east" | "west", [number, number, number]> = {
-  north: [0, -2.0, -8.6],
+  north: [0, -1.1, -8.6],
   east: [7.0, 0.6, 0.2],
   west: [-6.9, 0.6, 0.2],
 };

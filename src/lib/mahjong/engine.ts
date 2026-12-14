@@ -543,7 +543,7 @@ export function reduce(state: MatchState, action: ClientAction, now: number): Ma
 }
 
 function labelShort(tile: Tile): string {
-  if (tile.kind.startsWith("dots-")) return `${tile.kind.slice(5)} circles`;
+  if (tile.kind.startsWith("dots-")) return `${tile.kind.slice(5)} balls`;
   if (tile.kind.startsWith("bams-")) return `${tile.kind.slice(5)} bamboo`;
   if (tile.kind.startsWith("cracks-")) return `${tile.kind.slice(7)} characters`;
   return tile.kind;

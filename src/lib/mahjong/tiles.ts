@@ -136,7 +136,7 @@ export function labelKind(kind: Kind): string {
   if (KIND_LABEL[kind]) return KIND_LABEL[kind];
   const suit = suitOf(kind);
   const rank = rankOf(kind);
-  if (suit === "dots") return `${rank} Circles`;
+  if (suit === "dots") return `${rank} Balls`;
   if (suit === "bams") return `${rank} Bamboo`;
   if (suit === "cracks") return `${rank} Characters`;
   return kind;
