@@ -34,8 +34,12 @@ jobs:
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -p "${SSH_PORT:-22}" "$SSH_HOST" >> ~/.ssh/known_hosts
-          SSH="ssh -i ~/.ssh/deploy_key -p ${SSH_PORT:-22}"
+          SSH="ssh -i ~/.ssh/deploy_key -p ${SSH_PORT:-22} -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=accept-new"
+          # Connection test first, so any problem shows a clear message
+          if ! $SSH "$SSH_USER@$SSH_HOST" "echo connected"; then
+            echo "::error::SSH login failed. Check CPANEL_HOST, CPANEL_PORT, CPANEL_USER and that the key is authorized in cPanel."
+            exit 1
+          fi
           # Same files the manual zip carried: nitro.json, public/, server/
           rsync -az --delete -e "$SSH" .output/public/ "$SSH_USER@$SSH_HOST:$APP_DIR/public/"
           rsync -az --delete -e "$SSH" .output/server/ "$SSH_USER@$SSH_HOST:$APP_DIR/server/"
