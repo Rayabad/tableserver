@@ -8,9 +8,26 @@ function dec(counts: Map<Kind, number>, kind: Kind, n: number) {
   else counts.delete(kind);
 }
 
+/**
+ * The lowest tile left (suits in a fixed order, ranks ascending). The set search always starts from the lowest
+ * tile, because a run can only begin there; starting from whatever tile came first in the hand missed
+ * runs that begin on a lower tile (for example a 5-6 waiting on 4).
+ */
+const SUIT_ORDER: Record<string, number> = { dots: 0, bams: 1, cracks: 2 };
+function kindOrder(kind: Kind): number {
+  return (SUIT_ORDER[suitOf(kind)] ?? 9) * 10 + rankOf(kind);
+}
 function firstKind(counts: Map<Kind, number>): Kind | null {
-  for (const k of counts.keys()) return k;
-  return null;
+  let best: Kind | null = null;
+  let bestOrder = Infinity;
+  for (const k of counts.keys()) {
+    const o = kindOrder(k);
+    if (o < bestOrder) {
+      bestOrder = o;
+      best = k;
+    }
+  }
+  return best;
 }
 
 function leftoverAfter(counts: Map<Kind, number>, tiles: Tile[]): Tile[] {
