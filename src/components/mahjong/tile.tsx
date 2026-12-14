@@ -459,6 +459,7 @@ export function MahjongTile({
   dataId,
   className,
   style,
+  onPointerDown,
 }: {
   tile?: TileData;
   faceUp?: boolean;
@@ -470,6 +471,7 @@ export function MahjongTile({
   dataId?: string;
   className?: string;
   style?: React.CSSProperties;
+  onPointerDown?: (e: React.PointerEvent) => void;
 }) {
   const inner = (
     <span
@@ -501,6 +503,7 @@ export function MahjongTile({
         aria-label={title ?? tile?.kind ?? "tile"}
         data-tile-id={dataId}
         style={style}
+        onPointerDown={onPointerDown}
       >
         {inner}
       </button>

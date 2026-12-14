@@ -1034,3 +1034,39 @@
   100% { transform: none; opacity: 1; filter: none; }
 }
 .discard-hint { align-self: center; font-size: .78rem; color: #ffe28a; text-shadow: 0 0 8px rgba(255, 200, 80, .8); }
+
+/* Arranging your own hand: drag tiles, complete sets get a gold underline and a small gap. */
+.hand-rack .tile-btn { touch-action: none; position: relative; user-select: none; }
+.hand-rack .tile-btn.house-gap { margin-left: 8px; }
+.hand-rack .tile-btn.in-house::after { content: ""; position: absolute; left: 6%; right: 6%; bottom: -6px; height: 3px; border-radius: 2px; background: linear-gradient(90deg, #ffe28a, #ffb84a); box-shadow: 0 0 6px rgba(255, 200, 80, .7); }
+.hand-rack .tile-btn.dragging { filter: drop-shadow(0 10px 14px rgba(0, 0, 0, .55)); cursor: grabbing; }
+.hand-rack .tile-btn.drop-before { box-shadow: -5px 0 0 -1px #ffe28a; }
+.hand-rack .tile-btn.drop-after { box-shadow: 5px 0 0 -1px #ffe28a; }
+.rack-note { display: flex; justify-content: center; align-items: center; gap: .9rem; font-size: .74rem; color: #ffe28a; min-height: 1.2rem; }
+.rack-note .rack-tip { opacity: .6; color: inherit; }
+.rack-sort { border: 1px solid rgba(255, 224, 120, .6); border-radius: 999px; padding: 0 .7rem; background: transparent; color: #ffe28a; font-size: .72rem; }
+/* A pong or chow is on offer: the tiles it would use glow and wiggle. Orange when they already sit in a complete set. */
+.tile-btn.claim-use { filter: drop-shadow(0 0 7px rgba(120, 255, 170, .95)); z-index: 5; }
+.tile-btn.claim-use .tile-body { animation: tile-wiggle .55s ease-in-out infinite; }
+.tile-btn.claim-use.claim-warn { filter: drop-shadow(0 0 8px rgba(255, 150, 60, 1)); }
+@keyframes tile-wiggle {
+  0%, 100% { transform: rotate(0deg); }
+  20% { transform: rotate(-6deg) translateY(-3px); }
+  50% { transform: rotate(5deg); }
+  75% { transform: rotate(-4deg) translateY(-2px); }
+}
+
+/* Let jumping hints, dragged tiles and set underlines show outside the rack's scroll box. */
+.hand-rack { padding-bottom: 10px; }
+.hand-rack.is-dragging, .is-3d-bar > .hand-rack { overflow: visible; }
+@media (min-width: 640px) { .hand-rack:has(.tile-hint), .hand-rack:has(.claim-use) { overflow: visible; } }
+
+/* A complete set wears a crown (a roof over its three tiles) and is dimmed a little, so the eye goes to the other tiles. */
+.hand-rack { padding-top: 24px; }
+.hand-rack .tile-btn.crown-start::before {
+  content: ""; position: absolute; left: 0; bottom: calc(100% + 3px); width: calc(300% + 6px); height: 17px; pointer-events: none; z-index: 6;
+  background: linear-gradient(180deg, #fff3b0 0%, #ffd45a 45%, #e59a1e 100%);
+  clip-path: polygon(0 100%, 0 22%, 15% 62%, 33% 6%, 50% 58%, 67% 6%, 85% 62%, 100% 22%, 100% 100%);
+}
+.hand-rack .tile-btn.in-house .tile-body { opacity: .8; }
+.hand-rack .tile-btn.dragging::before { display: none; }

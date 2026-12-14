@@ -11,7 +11,8 @@ import { Button } from "@/components/ui/button";
 import { MahjongTile } from "@/components/mahjong/tile";
 import { labelKind } from "@/lib/mahjong/tiles";
 import { discardHints } from "@/lib/mahjong/ai";
-import type { ClaimKind, ClientAction, ClientView, Seat } from "@/lib/mahjong/types";
+import { findHouses } from "@/lib/mahjong/arrange";
+import type { ClaimKind, ClientAction, ClientView, Seat, Tile } from "@/lib/mahjong/types";
 import { SEAT_WIND } from "@/lib/mahjong/types";
 import { cn } from "@/lib/utils";
 import { BookOpen, Volume2, VolumeX, X } from "lucide-react";
@@ -287,6 +288,79 @@ export function MahjongTable({
     () => (yourTurnDiscard && !drawFly && yours ? discardHints(view.hand, yours.melds) : []),
     [yourTurnDiscard, drawFly, view.hand, yours],
   );
+  // Your own arrangement: drag tiles to lay the hand out your way (5,6,7 6,7,8 ...). Until you do, it stays sorted.
+  const [arrangement, setArrangement] = useState<string[] | null>(null);
+  useEffect(() => setArrangement(null), [view.round]);
+  const arranged = useMemo<Tile[]>(() => {
+    if (!arrangement) return view.hand;
+    const byId = new Map(view.hand.map((t) => [t.id, t]));
+    const out: Tile[] = [];
+    for (const id of arrangement) {
+      const t = byId.get(id);
+      if (t) {
+        out.push(t);
+        byId.delete(id);
+      }
+    }
+    for (const t of view.hand) if (byId.has(t.id)) out.push(t);
+    return out;
+  }, [arrangement, view.hand]);
+  const arrangedRef = useRef(arranged);
+  arrangedRef.current = arranged;
+  const houses = useMemo(() => findHouses(arranged), [arranged]);
+  const rackRef = useRef<HTMLDivElement>(null);
+  const suppressClick = useRef(false);
+  const [drag, setDrag] = useState<{ id: string; dx: number; dy: number; target: number } | null>(null);
+  const onTilePointerDown = (e: React.PointerEvent, id: string) => {
+    if (drawFly || e.button !== 0) return;
+    const st = { x: e.clientX, y: e.clientY, active: false, target: 0 };
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - st.x;
+      const dy = ev.clientY - st.y;
+      if (!st.active && Math.hypot(dx, dy) < 8) return;
+      st.active = true;
+      const rack = rackRef.current;
+      if (!rack) return;
+      let target = 0;
+      rack.querySelectorAll<HTMLElement>("[data-tile-id]").forEach((el) => {
+        if (el.dataset.tileId === id) return;
+        const r = el.getBoundingClientRect();
+        if (ev.clientX > r.left + r.width / 2) target++;
+      });
+      st.target = target;
+      setDrag({ id, dx, dy, target });
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      if (!st.active) return;
+      suppressClick.current = true;
+      window.setTimeout(() => (suppressClick.current = false), 0);
+      const ids = arrangedRef.current.map((t) => t.id).filter((x) => x !== id);
+      ids.splice(st.target, 0, id);
+      setArrangement(ids);
+      setDrag(null);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  };
+  // Pong / chow on offer: the hand tiles it would use glow and wiggle. If they already sit in a complete set of yours, you may want to pass.
+  const claimUse = useMemo(() => {
+    const use = new Set<string>();
+    if (!claiming) return use;
+    const last = view.discards[view.discards.length - 1]?.tile;
+    for (const c of claims) {
+      if (c.kind === "chow" && c.chowTiles) c.chowTiles.forEach((t) => use.add(t.id));
+      if ((c.kind === "pung" || c.kind === "kong") && last) {
+        let n = 0;
+        for (const t of arranged) if (t.kind === last.kind && n < (c.kind === "pung" ? 2 : 3)) (use.add(t.id), n++);
+      }
+    }
+    return use;
+  }, [claiming, claims, view.discards, arranged]);
+  const claimBreaksHouse = [...claimUse].some((id) => houses.ids.has(id));
   const doDiscard = (id: string) => {
     if (drawFly) return;
     const el = document.querySelector<HTMLElement>(`[data-tile-id="${id}"]`);
@@ -545,23 +619,43 @@ export function MahjongTable({
         ) : null}
 
         {/* On the 3D table your rack sits below the picture, so the hand is drawn here once the deal is done. */}
-        <div className="hand-rack" aria-label="Your hand">
-          {(mode3d && stage !== "ready" ? [] : view.hand).map((t) => (
+        <div className={cn("hand-rack", drag && "is-dragging")} aria-label="Your hand" ref={rackRef}>
+          {(mode3d && stage !== "ready" ? [] : arranged).map((t) => {
+            const others = drag ? arranged.filter((x) => x.id !== drag.id) : [];
+            const dropBefore = drag && others[drag.target]?.id === t.id;
+            const dropAfter = drag && drag.target >= others.length && others[others.length - 1]?.id === t.id;
+            const hint = hints.find((h) => h.id === t.id);
+            const style: Record<string, string | number> = {};
+            if (hint) style["--jr"] = hint.jump;
+            if (drag?.id === t.id) {
+              style.transform = `translate(${drag.dx}px, ${drag.dy}px) scale(1.12)`;
+              style.zIndex = 40;
+              style.transition = "none";
+            }
+            return (
             <MahjongTile
               key={t.id}
               tile={t}
               size="hand"
               dataId={t.id}
               selected={selectedId === t.id}
-              style={hints.find((h) => h.id === t.id) ? ({ "--jr": hints.find((h) => h.id === t.id)!.jump } as React.CSSProperties) : undefined}
+              onPointerDown={(e) => onTilePointerDown(e, t.id)}
+              style={style as React.CSSProperties}
               className={cn(
+                houses.ids.has(t.id) && "in-house",
+                houses.starts.has(t.id) && "crown-start",
+                (houses.starts.has(t.id) || houses.afters.has(t.id)) && "house-gap",
+                drag?.id === t.id && "dragging",
+                dropBefore && "drop-before",
+                dropAfter && "drop-after",
+                claimUse.has(t.id) && (houses.ids.has(t.id) ? "claim-use claim-warn" : "claim-use"),
                 hints.some((h) => h.id === t.id) && "tile-hint",
                 hints.some((h) => h.id === t.id && h.best) && "best",
                 drawFly?.id === t.id && "invisible",
                 justIn === t.id && "tile-pop",
               )}
               onClick={() => {
-                if (drawFly) return;
+                if (drawFly || suppressClick.current) return;
                 if (!yourTurnDiscard) {
                   onSelect(selectedId === t.id ? null : t.id);
                   return;
@@ -571,8 +665,20 @@ export function MahjongTable({
               }}
               title={labelKind(t.kind)}
             />
-          ))}
+            );
+          })}
         </div>
+        {houses.groups.length || arrangement ? (
+          <div className="rack-note">
+            {houses.groups.length ? <span>{houses.groups.length} complete {houses.groups.length === 1 ? "set" : "sets"}</span> : null}
+            <span className="rack-tip">Drag tiles to arrange your hand</span>
+            {arrangement ? (
+              <button type="button" className="rack-sort" onClick={() => setArrangement(null)}>
+                Sort
+              </button>
+            ) : null}
+          </div>
+        ) : null}
 
         <div className="call-bar">
           {yourTurnDraw ? (
@@ -588,6 +694,9 @@ export function MahjongTable({
             >
               Discard
             </Button>
+          ) : null}
+          {claiming && claimBreaksHouse ? (
+            <span className="discard-hint">The wiggling tiles are already in a complete set. You may want to pass.</span>
           ) : null}
           {yourTurnDiscard && hints.length ? (
             <span className="discard-hint">Glowing tiles are the smartest discards</span>
