@@ -705,7 +705,7 @@ export function MahjongTable({
         ) : null}
 
         <div className="call-bar">
-          {yourTurnDraw ? (
+          {yourTurnDraw && stage === "ready" ? (
             <Button size="lg" className="claim-blink" onClick={() => onAction({ type: "draw", seat: you })}>
               Bunot (draw)
             </Button>

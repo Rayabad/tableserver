@@ -159,7 +159,7 @@ function speakCall(text: string, name: string) {
 const TALK_MS = 900;
 const EXCITE_MS = 1600;
 const WIN_MS = 4000;
-const SAY_MS = 1600;
+const SAY_MS = 2800;
 
 /**
  * Works out how each seat's face should look from changes in the table:
