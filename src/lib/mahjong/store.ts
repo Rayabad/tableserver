@@ -79,7 +79,7 @@ export const useMahjong = create<MahjongStore>((set, get) => ({
     if (action.type === "claim") chimeClaim();
     if (action.type === "draw") chimeDraw();
     if (action.type === "discard") chimeDiscard();
-    if (next.phase.t === "result" && prevPhase !== "result") chimeWin();
+    if (next.phase.t === "result" && prevPhase !== "result" && next.phase.result.winner != null) chimeWin();
     set({ match: next, view: derive(next, next.humanSeat), selectedId: null });
   },
   selectTile: (id) => set({ selectedId: id }),

@@ -12,7 +12,7 @@ import { isMuted } from "@/lib/mahjong/audio";
 
 export type Mood = "calm" | "happy" | "excited" | "sad";
 export type Say = { text: string; id: number };
-export type Reaction = { talking: boolean; mood: Mood; say?: Say };
+export type Reaction = { talking: boolean; mood: Mood; say?: Say; dance?: boolean };
 
 /** What the avatar says for each call. Filipino terms as the players use them. */
 export const CALL_TEXT = {
@@ -161,6 +161,7 @@ const TALK_MS = 900;
 const EXCITE_MS = 1600;
 const WIN_MS = 4000;
 const SAY_MS = 2800;
+const DANCE_MS = 7000; // the length of the celebration tune
 
 /**
  * Works out how each seat's face should look from changes in the table:
@@ -178,6 +179,7 @@ export function useSeatMoods(view: ClientView): Record<number, Reaction> {
 
   const tokens = useRef<number[]>(view.players.map(() => 0));
   const sayCounter = useRef(0);
+  const lastWinner = useRef<number | null>(null);
 
   // Each reaction gets a token; a timer only resets the face if no newer reaction started.
   const flash = (seat: Seat, patch: Partial<Reaction>, ms: number) => {
@@ -225,9 +227,19 @@ export function useSeatMoods(view: ClientView): Record<number, Reaction> {
       const winner = view.phase.result.winner;
       if (winner !== null && winner !== undefined) {
         const res = view.phase.result;
-        flash(winner, { mood: "happy" }, WIN_MS);
-        if (res.patterns.includes("Siete pares")) say(winner, CALL_TEXT.siete);
-        else say(winner, res.way === "bunot" ? CALL_TEXT.bunot : CALL_TEXT.mahjong);
+        const back = lastWinner.current === winner;
+        lastWinner.current = winner;
+        const parts: string[] = [];
+        if (back) parts.push("Back to back!");
+        if (res.patterns.includes("Siete pares")) parts.push(CALL_TEXT.siete);
+        if (res.way === "bunot") parts.push(CALL_TEXT.bunot);
+        if (res.way === "bisaklat") parts.push("Bisaklat!");
+        if (!parts.length) parts.push(CALL_TEXT.mahjong);
+        say(winner, parts.join(" "));
+        // The seated dance: bobs and sways on the beat of the celebration tune (150 bpm), then settles.
+        flash(winner, { mood: "excited", dance: true }, DANCE_MS);
+      } else {
+        lastWinner.current = null;
       }
     }
     prevPhase.current = view.phase.t;

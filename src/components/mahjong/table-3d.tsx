@@ -276,6 +276,7 @@ function Tile3D({
   flower,
   flowerClock,
   flowerHideAt,
+  onHover,
 }: {
   kind: string | null;
   faceUp: boolean;
@@ -299,6 +300,8 @@ function Tile3D({
   flowerClock?: React.MutableRefObject<DealClock>;
   /** A bonus-wall tile that is called away at this many seconds on the flower clock. */
   flowerHideAt?: number;
+  /** Pointer over this tile (kind + screen position), or off it (null): drives the magnifier. */
+  onHover?: (kind: string | null, x: number, y: number) => void;
 }) {
   // Wall tiles show more cream body beneath the green backing than hand tiles do.
   const backRatio = wall ? 0.2 : 0.35;
@@ -402,6 +405,23 @@ function Tile3D({
       visible={!rise && !deal && !flower}
       rotation={euler}
       scale={scale}
+      onPointerOver={
+        onHover && kind && faceUp
+          ? (e) => {
+              e.stopPropagation();
+              onHover(kind, e.nativeEvent.clientX, e.nativeEvent.clientY);
+            }
+          : undefined
+      }
+      onPointerMove={
+        onHover && kind && faceUp
+          ? (e) => {
+              e.stopPropagation();
+              onHover(kind, e.nativeEvent.clientX, e.nativeEvent.clientY);
+            }
+          : undefined
+      }
+      onPointerOut={onHover && kind && faceUp ? () => onHover(null, 0, 0) : undefined}
     >
       {deal || flower ? (
         <group ref={sparks} visible={false}>
@@ -656,7 +676,7 @@ function DrawFly({ kind, from, onDone }: { kind: string; from: [number, number, 
     if (face.current) face.current.visible = showFace;
     if (glow.current) {
       glow.current.scale.setScalar(1.2 + 1.6 * glowOn);
-      (glow.current.material as THREE.SpriteMaterial).opacity = 0.9 * glowOn;
+      (glow.current.material as THREE.SpriteMaterial).opacity = 0.5 * glowOn;
     }
   });
   return (
@@ -667,8 +687,8 @@ function DrawFly({ kind, from, onDone }: { kind: string; from: [number, number, 
       <group ref={face} visible={false}>
         <Tile3D kind={kind} faceUp position={[0, 0, 0]} rotation={0} />
       </group>
-      <sprite ref={glow} position={[0, 0.3, 0]}>
-        <spriteMaterial map={glowTex()} color="#ffe28a" blending={THREE.AdditiveBlending} transparent depthWrite={false} depthTest={false} />
+      <sprite ref={glow} position={[0, -0.5, 0]} renderOrder={-1}>
+        <spriteMaterial map={glowTex()} color="#ffe28a" blending={THREE.AdditiveBlending} transparent depthWrite={false} depthTest />
       </sprite>
     </group>
   );
@@ -716,15 +736,15 @@ function DiscardThrow({
     if (el < THROW_RISE) {
       const k = ease(el / THROW_RISE);
       pos = [from[0] + (hover[0] - from[0]) * k, from[1] + 0.5 + (hover[1] - from[1] - 0.5) * k, from[2] + (hover[2] - from[2]) * k];
-      tilt = 0.95 * k;
-      sc = 1 + 0.75 * k;
+      tilt = 1.0 * k;
+      sc = 1 + 1.3 * k;
       glowOn = k;
     } else if (tEnd.current == null && (waitRef.current || el < THROW_RISE + THROW_HOLD)) {
       // Hovering: it stays here, glowing, for as long as you are deciding.
       const h = el - THROW_RISE;
       pos = [hover[0], hover[1] + Math.sin(h * 5) * 0.06, hover[2]];
-      tilt = 0.95;
-      sc = 1.75;
+      tilt = 1.0;
+      sc = 2.3;
       glowOn = 0.75 + 0.25 * Math.sin(h * 9);
     } else {
       if (tEnd.current == null) tEnd.current = el;
@@ -734,8 +754,8 @@ function DiscardThrow({
       const dest = goal ?? to;
       const arc = goal ? Math.sin(Math.min(1, u) * Math.PI) * 0.9 : 0;
       pos = [hover[0] + (dest[0] - hover[0]) * k, hover[1] + (dest[1] - hover[1]) * k + arc, hover[2] + (dest[2] - hover[2]) * k];
-      tilt = 0.95 * (1 - k);
-      sc = goal ? 1.75 - 0.75 * k : 1.75 - 0.75 * k;
+      tilt = 1.0 * (1 - k);
+      sc = 2.3 - 1.3 * k;
       glowOn = goal ? 1 : 1 - k;
       if (u >= 1) {
         done.current = true;
@@ -748,14 +768,14 @@ function DiscardThrow({
     grp.scale.setScalar(sc);
     if (glow.current) {
       glow.current.scale.setScalar(1.2 + 1.4 * glowOn);
-      (glow.current.material as THREE.SpriteMaterial).opacity = 0.9 * glowOn;
+      (glow.current.material as THREE.SpriteMaterial).opacity = 0.5 * glowOn;
     }
   });
   return (
     <group ref={g} position={[from[0], from[1] + 0.5, from[2]]}>
       <Tile3D kind={kind} faceUp position={[0, 0, 0]} rotation={0} />
-      <sprite ref={glow} position={[0, 0.3, 0]}>
-        <spriteMaterial map={glowTex()} color="#ffe28a" blending={THREE.AdditiveBlending} transparent depthWrite={false} depthTest={false} />
+      <sprite ref={glow} position={[0, -0.5, 0]} renderOrder={-1}>
+        <spriteMaterial map={glowTex()} color="#ffe28a" blending={THREE.AdditiveBlending} transparent depthWrite={false} depthTest />
       </sprite>
     </group>
   );
@@ -888,19 +908,34 @@ function Table() {
 }
 
 /** Sets the camera distance so the whole table fits, in portrait and landscape. */
+const REF_DIST = 12.9; // camera distance of the reference layout (about a 1500px-wide window)
 function FitCamera() {
-  const { camera, size } = useThree();
+  const { camera, size, gl } = useThree();
   useFrame(() => {
     const aspect = size.width / Math.max(1, size.height);
     const fovRad = ((camera as THREE.PerspectiveCamera).fov * Math.PI) / 180;
     const needWidth = 18;
     const distW = needWidth / (2 * Math.tan(fovRad / 2) * aspect);
-    const d = Math.max(10.5, distW);
+    // Never zoom in past the reference view, so the table (and the hand against its front frame) keeps one size on wide windows.
+    const d = Math.max(REF_DIST, distW);
     const target = new THREE.Vector3(0, 0, 0.4);
     const pos = new THREE.Vector3(0, d * 0.52, d * 0.86).add(target);
     if (camera.position.distanceTo(pos) > 0.01) {
       camera.position.copy(pos);
       camera.lookAt(target);
+    }
+    // Tell the page where the table's front wood frame lands, so the hand and controls stay fastened to it.
+    const main = gl.domElement.closest(".table-main") as HTMLElement | null;
+    if (main) {
+      camera.updateMatrixWorld();
+      const edge = new THREE.Vector3(0, -0.03, TABLE_SHIFT_Z + 6.2 * TABLE_SCALE).project(camera);
+      const below = size.height - ((1 - edge.y) / 2) * size.height; // px between the frame and the canvas bottom
+      const k = REF_DIST / d;
+      const prev = parseFloat(main.style.getPropertyValue("--below-frame"));
+      if (!(Math.abs(prev - below) < 0.5)) {
+        main.style.setProperty("--below-frame", `${below.toFixed(1)}px`);
+        main.style.setProperty("--frame-k", k.toFixed(3));
+      }
     }
   });
   return null;
@@ -934,12 +969,15 @@ export function Table3D({
   castWhere = null,
   drawFly = null,
   onDrawFlyDone,
+  onMagnify,
 }: {
   view: ClientView;
   seatOf: Record<"south" | "north" | "west" | "east", Seat>;
   moods: Record<number, Reaction>;
   selectedId: string | null;
   onHandTile: (t: Tile) => void;
+  /** Hovering a discard or a face-up laid tile: the page shows an enlarged copy. */
+  onMagnify?: (kind: string | null, x: number, y: number) => void;
   portraits?: boolean;
   /** False while the wall rises and the dice roll: hands and discards stay hidden. */
   handsReady?: boolean;
@@ -1024,7 +1062,7 @@ export function Table3D({
               );
             })}
         {p.flowers.map((t, i) => (
-          <Tile3D key={`lf-${t.id}`} kind={t.kind} faceUp position={laidSlot(where, i)} rotation={standYawFor(where)} />
+          <Tile3D key={`lf-${t.id}`} kind={t.kind} faceUp position={laidSlot(where, i)} rotation={standYawFor(where)} onHover={onMagnify} />
         ))}
         {p.melds.map((m, mi) => {
           return m.tiles.map((t, ti) => {
@@ -1037,6 +1075,7 @@ export function Table3D({
                 faceUp={!m.concealed}
                 position={slot}
                 rotation={rot}
+                onHover={onMagnify}
               />
             );
           });
@@ -1095,6 +1134,7 @@ export function Table3D({
         faceUp
         position={[(col - 4) * (TILE_W + 0.06), TILE_Y, -1.6 + row * (TILE_D + 0.06)]}
         rotation={0}
+        onHover={onMagnify}
       />
     );
   });
@@ -1277,7 +1317,7 @@ export function Table3D({
         if (portraits && w !== "south") {
           return (
             <Html key={`pt-${w}`} position={PORTRAIT_POS[w]} center distanceFactor={w === "north" ? 11.25 : 9.45} zIndexRange={[10, 0]}>
-              <div className={`portrait3d is-${w}${RIG_PACKS[w] ? " is-rig" : ""}${castWhere === w ? " casting" : ""}${turnWhere === w ? " turn" : ""}`}>
+              <div className={`portrait3d is-${w}${r.dance ? " is-dancing" : ""}${RIG_PACKS[w] ? " is-rig" : ""}${castWhere === w ? " casting" : ""}${turnWhere === w ? " turn" : ""}`}>
                 {turnWhere === w ? turnSparks : null}
                 {RIG_PACKS[w] ? (
                   <RigPortrait
@@ -1314,7 +1354,7 @@ export function Table3D({
         }
         return (
           <Html key={`av-${w}`} position={AVATAR_POS[w]} center distanceFactor={6.5} zIndexRange={[10, 0]}>
-            <div className={`av3d${castWhere === w ? " casting" : ""}${turnWhere === w ? " turn" : ""}`}>
+            <div className={`av3d${r.dance ? " is-dancing" : ""}${castWhere === w ? " casting" : ""}${turnWhere === w ? " turn" : ""}`}>
               {turnWhere === w ? turnSparks : null}
               <PlayerAvatar name={p.name} mood={r.mood} talking={r.talking} size={60} say={r.say} />
               <span className="av3d-name">

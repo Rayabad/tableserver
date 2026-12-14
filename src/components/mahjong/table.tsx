@@ -195,6 +195,8 @@ export function MahjongTable({
   // On the 3D table the wall rises first, then the dice roll, then the hands show.
   const [stage, setStage] = useState<"ready" | "choosing" | "rising" | "rolling" | "counting" | "dealing" | "flowers">("ready");
   const rolling = stage === "rolling";
+  // Hover magnifier: an enlarged copy of a discard or a laid tile follows the pointer.
+  const [magnify, setMagnify] = useState<{ kind: string; x: number; y: number } | null>(null);
   useEffect(() => {
     onAnimating?.(stage !== "ready");
   }, [stage, onAnimating]);
@@ -549,6 +551,7 @@ export function MahjongTable({
               castWhere={castWhere}
               drawFly={drawFly}
               onDrawFlyDone={finishDrawFly}
+              onMagnify={(kind, x, y) => setMagnify(kind ? { kind, x, y } : null)}
             />
             {stage === "choosing" || stage === "dealing" || stage === "counting" || stage === "flowers" ? (
               <button type="button" className="mode-toggle deal-skip" onClick={() => setStage("ready")}>
@@ -600,9 +603,25 @@ export function MahjongTable({
         ) : null}
       </div>
 
+      {magnify ? (
+        <div
+          className="tile-magnifier"
+          style={{
+            left: Math.min(magnify.x + 22, (typeof window !== "undefined" ? window.innerWidth : 1200) - 150),
+            top: Math.max(8, magnify.y - 190),
+          }}
+          aria-hidden
+        >
+          <div className="tile-magnifier-tile">
+            <MahjongTile tile={{ id: "magnifier", kind: magnify.kind } as Tile} size="hand" />
+          </div>
+          <span className="tile-magnifier-label">{labelKind(magnify.kind)}</span>
+        </div>
+      ) : null}
+
       <div className={cn("player-panel", mode3d && "is-3d-bar")}>
         <div className="player-meta">
-          <div className={cn("seat-id", (yourTurnDraw || yourTurnDiscard) && "is-turn")}>
+          <div className={cn("seat-id", (yourTurnDraw || yourTurnDiscard) && "is-turn", moods[you].dance && "is-dancing")}>
             <PlayerAvatar name={yours.name} mood={moods[you].mood} talking={moods[you].talking} size={52} say={moods[you].say} />
           </div>
           <div>

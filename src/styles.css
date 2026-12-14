@@ -1075,7 +1075,7 @@
 
 /* 3D layout: your hand lies on the table. The rack overlaps the bottom of the picture, the controls sit just under it. */
 .felt-wrap.is-3d { min-height: 600px; }
-.player-panel.is-3d-bar { position: relative; z-index: 6; margin-top: -128px; padding-top: 0; row-gap: 0; }
+.player-panel.is-3d-bar { position: relative; z-index: 6; margin-top: calc(-1 * var(--below-frame, -255px) - 383px * var(--frame-k, 1)); padding-top: 0; row-gap: 0; }
 .is-3d-bar > .hand-rack {
   background: linear-gradient(to top, rgba(6, 18, 12, .72), rgba(6, 18, 12, 0));
   border-radius: 0 0 18px 18px;
@@ -1152,14 +1152,9 @@
 .portrait3d.is-west.is-rig { width: 380px; }
 .portrait3d.is-west.is-rig .portrait3d-plate { top: 76%; }
 
-/* v15: side characters sit back from the table; fade away the table/rack baked into their art */
-.portrait3d.is-east.is-rig .rig-portrait canvas,
-.portrait3d.is-west.is-rig .rig-portrait canvas {
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 80%, transparent 94%);
-  mask-image: linear-gradient(to bottom, #000 0%, #000 80%, transparent 94%);
-}
+/* v17: table is cut out of the side characters' art itself (no CSS fade), hands kept */
 .portrait3d.is-east.is-rig .portrait3d-plate,
-.portrait3d.is-west.is-rig .portrait3d-plate { top: 70%; }
+.portrait3d.is-west.is-rig .portrait3d-plate { top: 82%; }
 
 /* v15: bigger, longer-lived speech balloon beside the side characters' heads */
 .portrait3d .portrait-say { animation-duration: 2.8s; font-size: 28px; padding: 10px 18px; border-radius: 18px; box-shadow: 0 4px 14px rgba(0,0,0,.5); }
@@ -1168,3 +1163,38 @@
 
 /* v16: no name tags over the characters (names stay in the scores panel) */
 .portrait3d .portrait3d-plate { display: none; }
+
+/* v17: perspective on the side characters so their hands lie along the table edge */
+.portrait3d.is-west.is-rig .rig-portrait { transform: perspective(900px) rotateY(24deg) rotateZ(-4deg); transform-origin: 50% 100%; }
+.portrait3d.is-east.is-rig .rig-portrait { transform: perspective(900px) rotateY(-24deg) rotateZ(4deg); transform-origin: 50% 100%; }
+
+/* v17: magnifier for discards and opponents' laid tiles */
+.tile-magnifier {
+  position: fixed; z-index: 60; pointer-events: none; padding: 10px 12px 8px; border-radius: 14px;
+  background: rgba(14, 22, 18, .92); border: 1px solid rgba(255, 226, 138, .55);
+  box-shadow: 0 10px 28px rgba(0,0,0,.55), 0 0 18px rgba(255, 226, 138, .25);
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+}
+.tile-magnifier-tile { width: 112px; height: 156px; position: relative; }
+.tile-magnifier-tile > * { position: absolute; left: 0; top: 0; transform: scale(2.22); transform-origin: top left; }
+.tile-magnifier-label { color: #ffe28a; font: 600 13px/1.1 system-ui, sans-serif; }
+
+/* Win dance: the picture bobs, squashes and sways on the beat of the celebration tune (150 bpm = 0.4s a beat). */
+@keyframes dance-beat {
+  0%   { transform: translateY(0) scale(1.04, 0.94) rotate(-3.5deg); }
+  25%  { transform: translateY(-14px) scale(0.97, 1.05) rotate(-1deg); }
+  50%  { transform: translateY(0) scale(1.04, 0.94) rotate(3.5deg); }
+  75%  { transform: translateY(-14px) scale(0.97, 1.05) rotate(1deg); }
+  100% { transform: translateY(0) scale(1.04, 0.94) rotate(-3.5deg); }
+}
+.portrait3d.is-dancing .rig-portrait,
+.portrait3d.is-dancing .portrait3d-face,
+.av3d.is-dancing .av,
+.seat-id.is-dancing > * {
+  animation: dance-beat 0.8s ease-in-out infinite;
+  transform-origin: 50% 100%;
+}
+.portrait3d.is-dancing .portrait-say {
+  font-size: 34px;
+  animation-duration: 6.5s;
+}

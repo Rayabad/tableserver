@@ -90,7 +90,7 @@ export function NetTable({
       if (action.type === "claim") chimeClaim();
     if (action.type === "draw") chimeDraw();
     if (action.type === "discard") chimeDiscard();
-      if (next.phase.t === "result" && prev !== "result") chimeWin();
+      if (next.phase.t === "result" && prev !== "result" && next.phase.result.winner != null) chimeWin();
       matchRef.current = next;
       setMatch(next);
       setSelectedId(null);

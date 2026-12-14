@@ -181,4 +181,86 @@ export function chimeWin() {
   [0, 2, 3, 4, 5, 6, 7, 8].forEach((n, i) => bell(PENTA[n], i * 0.1, 1.4, 0.24));
   bell(PENTA[4], 0.9, 1.8, 0.2);
   bell(PENTA[8], 0.9, 1.8, 0.2);
+  setTimeout(celebrationMusic, 1200); // the party tune follows the opening run
+}
+
+/** A short plucked note (triangle with a quick decay) for the celebration tune. */
+function pluck(freq: number, when: number, dur: number, gain: number) {
+  const c = getCtx();
+  if (!c || !master || muted || c.state === "suspended") return;
+  const t = c.currentTime + when;
+  const osc = c.createOscillator();
+  const g = c.createGain();
+  osc.type = "triangle";
+  osc.frequency.value = freq;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(gain, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc.connect(g);
+  g.connect(master);
+  osc.start(t);
+  osc.stop(t + dur + 0.03);
+  osc.onended = () => {
+    osc.disconnect();
+    g.disconnect();
+  };
+}
+
+/** A soft kick: a sine that drops in pitch. */
+function kick(when: number, gain = 0.5) {
+  const c = getCtx();
+  if (!c || !master || muted || c.state === "suspended") return;
+  const t = c.currentTime + when;
+  const osc = c.createOscillator();
+  const g = c.createGain();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(150, t);
+  osc.frequency.exponentialRampToValueAtTime(48, t + 0.14);
+  g.gain.setValueAtTime(gain, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+  osc.connect(g);
+  g.connect(master);
+  osc.start(t);
+  osc.stop(t + 0.25);
+  osc.onended = () => {
+    osc.disconnect();
+    g.disconnect();
+  };
+}
+
+let celebrating = 0;
+
+/**
+ * The win party: a bouncy original pentatonic tune (plucked melody, bell sparkles, bass kick and a shaker) at 150 bpm for
+ * four bars, ending on a big bell chord. Plays once per win; calling it again while it plays does nothing.
+ */
+export function celebrationMusic() {
+  const c = getCtx();
+  if (!c || muted || c.state === "suspended") return;
+  const now = Date.now();
+  if (now < celebrating) return;
+  const beat = 0.4;
+  celebrating = now + 6800;
+  // [beat, scale degree, length in beats]
+  const tune: Array<[number, number, number]> = [
+    [0, 4, 0.5], [0.5, 5, 0.5], [1, 4, 0.5], [1.5, 3, 0.5], [2, 4, 1], [3, 2, 1],
+    [4, 3, 0.5], [4.5, 4, 0.5], [5, 3, 0.5], [5.5, 2, 0.5], [6, 3, 1], [7, 0, 1],
+    [8, 2, 0.5], [8.5, 3, 0.5], [9, 4, 0.5], [9.5, 5, 0.5], [10, 6, 1], [11, 5, 1],
+    [12, 6, 0.5], [12.5, 7, 0.5], [13, 6, 0.5], [13.5, 5, 0.5], [14, 7, 1], [15, 8, 2],
+  ];
+  for (const [b, deg, len] of tune) {
+    pluck(PENTA[deg], b * beat, len * beat * 1.1, 0.26);
+    if (len >= 1) bell(PENTA[deg] * 2, b * beat, len * beat * 2.2, 0.1);
+  }
+  for (let b = 0; b < 16; b += 1) {
+    kick(b * beat, b % 4 === 0 ? 0.55 : 0.32);
+    // shaker on every half beat
+    for (const off of [0.5, 1]) {
+      const at = (b + off - 0.5) * beat;
+      const cc = c.currentTime + at;
+      setTimeout(() => click(7000, 1.5, 0.03, off === 0.5 ? 0.14 : 0.1), Math.max(0, (cc - c.currentTime) * 1000));
+    }
+  }
+  // final bell chord
+  [0, 3, 4, 8].forEach((n) => bell(PENTA[n], 16 * beat, 2.4, 0.2));
 }
