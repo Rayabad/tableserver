@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DiceRoll } from "@/components/mahjong/dice-roll";
+import { ManoRoll } from "@/components/mahjong/mano-roll";
 import { landTile, rememberFlight, takeFlight } from "@/components/mahjong/tile-motion";
 import { sfxTileClack } from "@/lib/mahjong/audio";
 import { sparkleAtElement, sparkleBurst, sparkleShower } from "@/lib/mahjong/sparkle";
@@ -115,6 +116,7 @@ export function MahjongTable({
   onHelp,
   muted,
   onToggleMute,
+  onAnimating,
 }: {
   view: ClientView;
   selectedId: string | null;
@@ -124,6 +126,8 @@ export function MahjongTable({
   onHelp: () => void;
   muted: boolean;
   onToggleMute: () => void;
+  /** True while the intro animations play, so the house waits. */
+  onAnimating?: (busy: boolean) => void;
 }) {
   const you = view.you;
   const yours = view.players[you];
@@ -184,14 +188,17 @@ export function MahjongTable({
   // Dice roll once at the start of each round: when the table shows a fresh deal
   // (no discards yet). Joining a game mid-round does not roll.
   // On the 3D table the wall rises first, then the dice roll, then the hands show.
-  const [stage, setStage] = useState<"ready" | "rising" | "rolling" | "counting" | "dealing" | "flowers">("ready");
+  const [stage, setStage] = useState<"ready" | "choosing" | "rising" | "rolling" | "counting" | "dealing" | "flowers">("ready");
   const rolling = stage === "rolling";
+  useEffect(() => {
+    onAnimating?.(stage !== "ready");
+  }, [stage, onAnimating]);
   const rolledKey = useRef<string | null>(null);
   useEffect(() => {
     const key = `${view.round}-${view.seed}`;
     if (view.phase.t !== "idle" && view.discards.length === 0 && rolledKey.current !== key) {
       rolledKey.current = key;
-      setStage(mode3d ? "rising" : "rolling");
+      setStage(view.round === 1 && view.manoDraw ? "choosing" : mode3d ? "rising" : "rolling");
     }
   }, [view.round, view.seed, view.phase.t, view.discards.length, mode3d]);
   useEffect(() => {
@@ -408,7 +415,7 @@ export function MahjongTable({
               counting={stage === "counting"}
               castWhere={castWhere}
             />
-            {stage === "dealing" || stage === "counting" || stage === "flowers" ? (
+            {stage === "choosing" || stage === "dealing" || stage === "counting" || stage === "flowers" ? (
               <button type="button" className="mode-toggle deal-skip" onClick={() => setStage("ready")}>
                 Skip deal
               </button>
@@ -437,6 +444,13 @@ export function MahjongTable({
           </div>
         </div>
         </>)}
+        {stage === "choosing" && view.manoDraw ? (
+          <ManoRoll
+            draw={view.manoDraw}
+            players={view.players}
+            onDone={() => setStage(mode3d ? "rising" : "rolling")}
+          />
+        ) : null}
         {rolling ? (
           <DiceRoll
             key={`${view.round}-${view.seed}`}

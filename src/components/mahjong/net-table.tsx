@@ -3,7 +3,7 @@ import { MahjongTable } from "@/components/mahjong/table";
 import { Button } from "@/components/ui/button";
 import { pickAiAction } from "@/lib/mahjong/ai";
 import { sfxClaim, sfxDiscard, sfxWin, unlockAudio } from "@/lib/mahjong/audio";
-import { createMatch, nextDealInfo, reduce, selectView } from "@/lib/mahjong/engine";
+import { createMatch, drawMano, nextDealInfo, reduce, selectView } from "@/lib/mahjong/engine";
 import { fetchWallPlan } from "@/lib/mahjong/wall-client";
 import type { ClientAction, ClientView, MatchState, Seat } from "@/lib/mahjong/types";
 import { HOUSE_NAMES } from "@/lib/mahjong/types";
@@ -154,7 +154,7 @@ export function NetTable({
     const id = window.setInterval(() => {
       const now = performance.now();
       const cur = matchRef.current;
-      if (cur) {
+      if (cur && !animating.current) {
         const phase = cur.phase;
         if (phase.t === "claims" && now >= phase.deadline && phase.humanSeats[0] != null) {
           applyHost({ type: "pass", seat: phase.humanSeats[0] });
@@ -173,11 +173,17 @@ export function NetTable({
     return () => window.clearInterval(id);
   }, [role, match, applyHost]);
 
+  const animating = useRef(false);
+  const onAnimating = useCallback((b: boolean) => {
+    animating.current = b;
+  }, []);
+
   async function deal(fillHouse: boolean) {
     if (dealing.current) return;
     dealing.current = true;
     unlockAudio();
-    const plan = await fetchWallPlan(`mesa-${code}`, wallKey.current, 1, 0);
+    const seed = (Date.now() ^ (Math.random() * 0xffff)) >>> 0;
+    const plan = await fetchWallPlan(`mesa-${code}`, wallKey.current, 1, drawMano(seed).winner);
     dealing.current = false;
     const extras = [1, 2, 3].map((s) => {
       const seat = s as Seat;
@@ -191,7 +197,7 @@ export function NetTable({
     });
     const now = performance.now();
     const dealt = reduce(
-      createMatch({ seed: (Date.now() ^ (Math.random() * 0xffff)) >>> 0, humanName: name, now, extras }),
+      createMatch({ seed, humanName: name, now, extras }),
       plan ? { type: "deal", plan } : { type: "deal" },
       now,
     );
@@ -272,6 +278,7 @@ export function NetTable({
 
   return (
     <MahjongTable
+      onAnimating={onAnimating}
       view={view}
       selectedId={selectedId}
       onSelect={setSelectedId}

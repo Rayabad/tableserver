@@ -87,6 +87,14 @@ export interface MatchState {
   humanSeat: Seat;
   /** The mano's stored dice roll for this round, and the wall it broke. */
   roll: { dice: [number, number]; wallSeat: Seat } | null;
+  /** Round 1 only: the roll-off that chose the first mano. */
+  manoDraw?: ManoDraw;
+}
+
+/** Each pass is the seats still in the roll-off with their dice; the last pass has one winner. */
+export interface ManoDraw {
+  passes: { seat: Seat; dice: [number, number] }[][];
+  winner: Seat;
 }
 
 export type ClientAction =
@@ -124,6 +132,7 @@ export interface ClientView {
   round: number;
   seed: number;
   dealer: Seat;
+  manoDraw: ManoDraw | null;
   legalClaims: Claim[];
   canSecretKong: Kind[];
   canSagasa: number[];

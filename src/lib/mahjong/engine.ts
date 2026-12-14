@@ -15,6 +15,7 @@ import type {
   ClientAction,
   ClientView,
   Kind,
+  ManoDraw,
   MatchState,
   Player,
   PublicPlayer,
@@ -24,6 +25,7 @@ import type {
 } from "./types";
 import { HOUSE_NAMES, STARTING_CHIPS } from "./types";
 import { isWinningHand, winningTiles } from "./win";
+import { mulberry32 } from "./tiles";
 import { dealFromPlan, isValidPlan, planFromSeed } from "./wall-plan";
 import type { WallPlan } from "./wall-plan";
 
@@ -350,6 +352,21 @@ function dealWall(state: MatchState, now: number, given?: WallPlan): MatchState 
   return goDiscard(state, state.dealer, now);
 }
 
+/** Everyone rolls two dice; the highest total is mano. Ties roll again. Pure and seeded. */
+export function drawMano(seed: number): ManoDraw {
+  const rnd = mulberry32((seed ^ 0x9e3779b9) >>> 0);
+  const die = () => 1 + Math.floor(rnd() * 6);
+  const passes: ManoDraw["passes"] = [];
+  let seats: Seat[] = [0, 1, 2, 3];
+  for (let i = 0; i < 8 && seats.length > 1; i++) {
+    const pass = seats.map((seat) => ({ seat, dice: [die(), die()] as [number, number] }));
+    passes.push(pass);
+    const top = Math.max(...pass.map((r) => r.dice[0] + r.dice[1]));
+    seats = pass.filter((r) => r.dice[0] + r.dice[1] === top).map((r) => r.seat);
+  }
+  return { passes, winner: seats[0] };
+}
+
 export function createMatch(opts: {
   seed: number;
   humanName: string;
@@ -384,13 +401,15 @@ export function createMatch(opts: {
     };
   };
   const players: MatchState["players"] = [make(0), make(1), make(2), make(3)];
+  const manoDraw = drawMano(opts.seed);
   return {
     seed: opts.seed,
+    manoDraw,
     wall: [],
     dead: [],
     discards: [],
     players,
-    dealer: 0,
+    dealer: manoDraw.winner,
     round: 1,
     phase: { t: "idle" },
     log: [],
@@ -578,6 +597,7 @@ export function selectView(state: MatchState, you: Seat): ClientView {
     round: state.round,
     seed: state.seed,
     dealer: state.dealer,
+    manoDraw: state.round === 1 ? (state.manoDraw ?? null) : null,
     legalClaims,
     canSecretKong,
     canSagasa,
