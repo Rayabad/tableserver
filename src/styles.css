@@ -973,3 +973,5 @@
 .mano-result { font-size: 1.4rem; color: #fff; text-shadow: 0 0 20px #ffd36b; margin-top: .4rem; animation: mano-pop .6s ease-out; }
 .mano-wait { color: #888; }
 @keyframes mano-pop { 0% { transform: scale(.4) rotate(-12deg); opacity: 0; } 70% { transform: scale(1.12) rotate(3deg); } 100% { transform: scale(1) rotate(0); opacity: 1; } }
+
+.break-tag{display:inline-block;padding:2px 9px;border-radius:999px;background:rgba(255,211,106,.92);color:#3a2a00;font:600 11px/1.4 var(--font-sans,system-ui,sans-serif);letter-spacing:.06em;text-transform:uppercase;box-shadow:0 0 12px rgba(255,211,106,.7);white-space:nowrap}

@@ -240,6 +240,23 @@ export function buildCount(view: ClientView, seatOf: Record<Where, Seat>): Count
 }
 
 
+/** The break itself: the line between the last bonus-wall stack and the first draw-wall stack. */
+export function breakPoint(view: ClientView, seatOf: Record<Where, Seat>): { pos: V3; dir: V3 } | null {
+  if (!view.dice) return null;
+  const whereOfSeat: Record<number, Where> = {};
+  for (const w of CCW) whereOfSeat[seatOf[w] as number] = w;
+  const total = view.dice[0] + view.dice[1];
+  const start = ((view.breakSeat ?? 1) as number) * RING_STACKS + total;
+  const a = ringStack(start - 1, whereOfSeat);
+  const b = ringStack(start, whereOfSeat);
+  const pa = wallTile(a.where, a.stack, 1);
+  const pb = wallTile(b.where, b.stack, 1);
+  const dx = pb[0] - pa[0];
+  const dz = pb[2] - pa[2];
+  const len = Math.hypot(dx, dz) || 1;
+  return { pos: [(pa[0] + pb[0]) / 2, pa[1], (pa[2] + pb[2]) / 2], dir: [dx / len, 0, dz / len] };
+}
+
 // ---- Flowers: after the deal, each player in turn lays their flowers flat at their left and
 // summons a replacement from the flower wall (the end of the bonus wall, always marked). ----
 export const FLOWER_STEP = 1.7; // seconds per flower

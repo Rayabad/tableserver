@@ -10,7 +10,7 @@ import { atlasTexture, drawTileFace3D, ensureAtlas } from "@/components/mahjong/
 import { PlayerAvatar, type Reaction } from "@/components/mahjong/avatar";
 import type { ClientView, Seat, Tile } from "@/lib/mahjong/types";
 import { HAND_SHIFT_X, HAND_SPACING, WALL_SCALE, handScale, WALL_STACKS, handAlong, wallTile, type WallSide } from "@/components/mahjong/table-coords";
-import { COUNT_HOP, COUNT_LEAP, COUNT_LEVITATE, bonusStackAt, buildCount, buildDeal, buildFlowers, laidSlot, standYawFor, type CountPlan, type DealSpec, type FlowerSpec } from "@/components/mahjong/deal-anim";
+import { COUNT_HOP, COUNT_LEAP, COUNT_LEVITATE, bonusStackAt, breakPoint, buildCount, buildDeal, buildFlowers, laidSlot, standYawFor, type CountPlan, type DealSpec, type FlowerSpec } from "@/components/mahjong/deal-anim";
 
 /** Shared clock for the deal: `t0` is when it began (three.js seconds); `done` once it is over. */
 export type DealClock = { t0: number; on: boolean; done: boolean; round: number };
@@ -577,6 +577,35 @@ function FlowerMarker({
   );
 }
 
+/** The break: a gold bar laid across the top of the wall where the draw wall begins, with a bobbing arrow and a small label. */
+function BreakMarker({ pos, dir }: { pos: [number, number, number]; dir: [number, number, number] }) {
+  const arrow = useRef<THREE.Group>(null);
+  useFrame((state) => {
+    if (arrow.current) arrow.current.position.y = 1.0 + Math.sin(state.clock.elapsedTime * 2.6) * 0.1;
+  });
+  const yaw = Math.atan2(dir[0], dir[2]);
+  return (
+    <group position={[pos[0], pos[1], pos[2]]} rotation={[0, yaw, 0]}>
+      <mesh position={[0, 0.16, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={3}>
+        <planeGeometry args={[1.0, 0.13]} />
+        <meshBasicMaterial color="#ffd36a" transparent opacity={0.95} depthTest={false} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} />
+      </mesh>
+      <group ref={arrow} position={[0, 1.0, 0]}>
+        <sprite scale={[1.5, 1.5, 1]}>
+          <spriteMaterial map={glowTex()} color="#ffd36a" blending={THREE.AdditiveBlending} transparent depthWrite={false} depthTest={false} />
+        </sprite>
+        <mesh rotation={[Math.PI, 0, 0]} renderOrder={4}>
+          <coneGeometry args={[0.26, 0.55, 4]} />
+          <meshBasicMaterial color="#ffcf4d" toneMapped={false} depthTest={false} />
+        </mesh>
+        <Html position={[0, 0.5, 0]} center distanceFactor={9} zIndexRange={[10, 0]} style={{ pointerEvents: "none" }}>
+          <span className="break-tag">Break</span>
+        </Html>
+      </group>
+    </group>
+  );
+}
+
 /** A spinning gold summoning circle on the felt where each pile is about to be called. */
 function MagicCircle({ at, center, clock }: { at: number; center: [number, number, number]; clock: React.MutableRefObject<DealClock> }) {
   const mesh = useRef<THREE.Mesh>(null);
@@ -806,6 +835,11 @@ export function Table3D({
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view.round, view.dice?.[0], view.dice?.[1], view.breakSeat]);
+  const breakAt = useMemo(
+    () => (view.dice ? breakPoint(view, seatOf) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [view.round, view.dice?.[0], view.dice?.[1], view.breakSeat],
+  );
   const countPlan = useMemo(
     () => (view.dice ? buildCount(view, seatOf) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -911,6 +945,7 @@ export function Table3D({
           ) : null}
           {handsVisible && discards}
           {showTiles && wallNodes}
+          {showTiles && !counting && breakAt ? <BreakMarker key={`bk-${view.round}`} pos={breakAt.pos} dir={breakAt.dir} /> : null}
         </group>
       </group>
       {seats.map((w) => {
