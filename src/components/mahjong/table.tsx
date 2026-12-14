@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { DiceRoll } from "@/components/mahjong/dice-roll";
 import { landTile, rememberFlight, takeFlight } from "@/components/mahjong/tile-motion";
 import { sfxTileClack } from "@/lib/mahjong/audio";
+import { sparkleAtElement, sparkleBurst, sparkleShower } from "@/lib/mahjong/sparkle";
 import { PlayerAvatar, useSeatMoods, type Reaction } from "@/components/mahjong/avatar";
+import { DEAL_TOTAL_MS, buildDeal, buildFlowers, countSeconds, flowerSeconds } from "@/components/mahjong/deal-anim";
 import { RISE_TOTAL_MS, Table3D } from "@/components/mahjong/table-3d";
 import { Button } from "@/components/ui/button";
 import { MahjongTile } from "@/components/mahjong/tile";
@@ -182,7 +184,7 @@ export function MahjongTable({
   // Dice roll once at the start of each round: when the table shows a fresh deal
   // (no discards yet). Joining a game mid-round does not roll.
   // On the 3D table the wall rises first, then the dice roll, then the hands show.
-  const [stage, setStage] = useState<"ready" | "rising" | "rolling">("ready");
+  const [stage, setStage] = useState<"ready" | "rising" | "rolling" | "counting" | "dealing" | "flowers">("ready");
   const rolling = stage === "rolling";
   const rolledKey = useRef<string | null>(null);
   useEffect(() => {
@@ -196,6 +198,51 @@ export function MahjongTable({
     if (stage !== "rising") return;
     const id = window.setTimeout(() => setStage("rolling"), RISE_TOTAL_MS);
     return () => window.clearTimeout(id);
+  }, [stage]);
+
+  // The magic counter hops along the wall to the break, then the deal begins.
+  useEffect(() => {
+    if (stage !== "counting") return;
+    const total = view.dice ? view.dice[0] + view.dice[1] : 7;
+    const id = window.setTimeout(() => setStage("dealing"), countSeconds(total) * 1000);
+    return () => window.clearTimeout(id);
+  }, [stage, view.dice]);
+
+  // The deal: each pile is cast by that seat's avatar, then everything stands up. Skip jumps to the end.
+  const [castWhere, setCastWhere] = useState<"south" | "north" | "west" | "east" | null>(null);
+  useEffect(() => {
+    if (stage !== "dealing") {
+      setCastWhere(null);
+      return;
+    }
+    const seatMap = { south: you, north: byRel.north, west: byRel.west, east: byRel.east };
+    const plan = buildDeal(view, seatMap);
+    const ids: number[] = [];
+    for (const c of plan.castTimes) {
+      ids.push(window.setTimeout(() => setCastWhere(c.where), c.at * 1000));
+      ids.push(window.setTimeout(() => setCastWhere(null), c.at * 1000 + 1700));
+    }
+    const fs = flowerSeconds(view, seatMap);
+    ids.push(window.setTimeout(() => setStage(fs > 0 ? "flowers" : "ready"), DEAL_TOTAL_MS));
+    return () => ids.forEach((id) => window.clearTimeout(id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stage]);
+
+  // Flowers: each player in turn lays theirs flat at their left and a replacement is summoned.
+  useEffect(() => {
+    if (stage !== "flowers") return;
+    const seatMap = { south: you, north: byRel.north, west: byRel.west, east: byRel.east };
+    const plan = buildFlowers(view, seatMap);
+    const ids: number[] = [];
+    for (const c of plan.castTimes) {
+      ids.push(window.setTimeout(() => setCastWhere(c.where), c.at * 1000));
+    }
+    for (const t of plan.replaceTimes) {
+      ids.push(window.setTimeout(() => setCastWhere(null), t * 1000 + 1500));
+    }
+    ids.push(window.setTimeout(() => setStage("ready"), plan.total * 1000));
+    return () => ids.forEach((id) => window.clearTimeout(id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stage]);
 
   // Remember where a tile started so its landing can slide from there.
@@ -212,11 +259,46 @@ export function MahjongTable({
     if (discardCount > lastDiscardCount.current) {
       const id = view.discards[discardCount - 1].tile.id;
       const el = document.querySelector<HTMLElement>(`[data-tile-id="${id}"]`);
-      if (el) landTile(el, takeFlight(id));
-      else sfxTileClack();
+      if (el) {
+        landTile(el, takeFlight(id));
+        sparkleAtElement(el, { count: 14, spread: 60 });
+      } else {
+        sfxTileClack();
+        const felt = document.querySelector(".felt-3d");
+        if (felt) {
+          const r = felt.getBoundingClientRect();
+          sparkleBurst(r.left + r.width / 2, r.top + r.height * 0.52, { count: 18, spread: 80 });
+        }
+      }
     }
     lastDiscardCount.current = discardCount;
   }, [discardCount, view.discards]);
+
+  // Every move gets its sparkles: a drawn tile, a claimed set, a win.
+  const handCount = view.hand.length;
+  const lastHandCount = useRef(handCount);
+  useEffect(() => {
+    if (handCount > lastHandCount.current && stage === "ready" && view.discards.length > 0) {
+      sparkleAtElement(document.querySelector(".hand-rack"), { count: 10, spread: 50, size: 14 });
+    }
+    lastHandCount.current = handCount;
+  }, [handCount, stage, view.discards.length]);
+  const meldTotal = view.players.reduce((n, p) => n + p.melds.length, 0);
+  const lastMeldTotal = useRef(meldTotal);
+  useEffect(() => {
+    if (meldTotal > lastMeldTotal.current) {
+      const felt = document.querySelector(".felt-3d, .felt-wrap");
+      if (felt) {
+        const r = felt.getBoundingClientRect();
+        sparkleBurst(r.left + r.width / 2, r.top + r.height * 0.5, { count: 28, spread: 130, size: 20 });
+      }
+    }
+    lastMeldTotal.current = meldTotal;
+  }, [meldTotal]);
+  const isResult = view.phase.t === "result";
+  useEffect(() => {
+    if (isResult) sparkleShower();
+  }, [isResult]);
 
   const doChow = () => {
     if (chows.length > 1) setChowPick(true);
@@ -321,7 +403,16 @@ export function MahjongTable({
               onHandTile={onHandTile}
               portraits={portraits}
               handsReady={stage === "ready"}
+              dealing={stage === "dealing"}
+              flowering={stage === "flowers"}
+              counting={stage === "counting"}
+              castWhere={castWhere}
             />
+            {stage === "dealing" || stage === "counting" || stage === "flowers" ? (
+              <button type="button" className="mode-toggle deal-skip" onClick={() => setStage("ready")}>
+                Skip deal
+              </button>
+            ) : null}
           </div>
         ) : null}
         {mode3d ? null : (<>
@@ -352,7 +443,10 @@ export function MahjongTable({
             seed={view.seed}
             round={view.round}
             values={view.dice}
-            onDone={() => setStage("ready")}
+            onDone={() => {
+              sparkleAtElement(document.querySelector(".dice-tray"), { count: 26, spread: 120, size: 20 });
+              setStage(mode3d && view.dice ? "counting" : "ready");
+            }}
           />
         ) : null}
       </div>
@@ -399,9 +493,9 @@ export function MahjongTable({
           </div>
         ) : null}
 
-        {mode3d ? null : (
+        {/* On the 3D table your rack sits below the picture, so the hand is drawn here once the deal is done. */}
         <div className="hand-rack" aria-label="Your hand">
-          {view.hand.map((t) => (
+          {(mode3d && stage !== "ready" ? [] : view.hand).map((t) => (
             <MahjongTile
               key={t.id}
               tile={t}
@@ -420,7 +514,6 @@ export function MahjongTable({
             />
           ))}
         </div>
-        )}
 
         <div className="call-bar">
           {yourTurnDraw ? (

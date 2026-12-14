@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { atlasCss } from "@/components/mahjong/tile-face-3d";
 import { rankOf, suitOf } from "@/lib/mahjong/tiles";
 import type { Tile as TileData } from "@/lib/mahjong/types";
 
@@ -476,9 +477,13 @@ export function MahjongTile({
       )}
       title={title}
     >
-      <svg viewBox="0 0 70 100" className="h-full w-full" aria-hidden>
-        {faceUp && tile ? <TileFace kind={tile.kind} /> : <TileBack />}
-      </svg>
+      {faceUp && tile && atlasCss(tile.kind) ? (
+        <span className="block h-full w-full rounded-[10%]" style={atlasCss(tile.kind)!} aria-hidden />
+      ) : (
+        <svg viewBox="0 0 70 100" className="h-full w-full" aria-hidden>
+          {faceUp && tile ? <TileFace kind={tile.kind} /> : <TileBack />}
+        </svg>
+      )}
     </span>
   );
 

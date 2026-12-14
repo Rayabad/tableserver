@@ -1,6 +1,7 @@
 // 3D-only tile faces, drawn straight onto the texture canvas (512 x 732).
 // Bolder ivory body, heavier glyphs and dots so the faces read at table distance.
 // The flat view and classic layout keep using the SVG in tile.tsx.
+import type React from "react";
 import * as THREE from "three";
 import { rankOf, suitOf } from "@/lib/mahjong/tiles";
 
@@ -11,6 +12,21 @@ const COLS = 9;
 const ROWS = 5;
 const INSET_X = 0.006; // keeps neighbouring tile borders from bleeding in
 const INSET_Y = 0.010;
+
+/** CSS background (sprite sheet) that shows one tile face, cropped like the 3D tiles. */
+export function atlasCss(kind: string): React.CSSProperties | null {
+  const cell = atlasCell(kind);
+  if (!cell) return null;
+  const [col, row] = cell;
+  const w = 1 / COLS - INSET_X * 2;
+  const h = 1 / ROWS - INSET_Y * 2;
+  return {
+    backgroundImage: `url(${ATLAS_URL})`,
+    backgroundSize: `${100 / w}% ${100 / h}%`,
+    backgroundPosition: `${((col / COLS + INSET_X) / (1 - w)) * 100}% ${((row / ROWS + INSET_Y) / (1 - h)) * 100}%`,
+    backgroundRepeat: "no-repeat",
+  };
+}
 
 let atlasBase: THREE.Texture | null = null;
 let atlasState: "idle" | "loading" | "ready" | "failed" = "idle";
@@ -43,7 +59,7 @@ export function ensureAtlas(): Promise<boolean> {
 }
 
 /** Grid cell [col, row] for a tile kind, or null when the sheet has no art for it. */
-function atlasCell(kind: string): [number, number] | null {
+export function atlasCell(kind: string): [number, number] | null {
   const suit = suitOf(kind as never);
   const rank = rankOf(kind as never);
   switch (suit) {

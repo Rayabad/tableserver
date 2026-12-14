@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { sparkleAtElement, sparkleBurst } from "@/lib/mahjong/sparkle";
 import { sfxDiceImpact } from "@/lib/mahjong/audio";
 import { diceValues, simulateDie, type DieTrack } from "@/lib/mahjong/physics";
 
@@ -66,6 +67,12 @@ export function DiceRoll({
     const pending = tracks.map((tr) => [...tr.impacts]);
     const endMs = Math.max(...tracks.map((tr) => tr.duration)) * 1000 + 350;
     const start = performance.now();
+    // The pair is summoned: a flash of stars where they appear.
+    const tray = outerRefs[0].current?.closest(".dice-tray");
+    if (tray) {
+      const r = tray.getBoundingClientRect();
+      sparkleBurst(r.left + r.width / 2, r.top + r.height / 2, { count: 30, spread: 130, size: 20 });
+    }
     let raf = 0;
     let finished = false;
 
@@ -78,13 +85,18 @@ export function DiceRoll({
         const shadow = shadowRefs[i].current;
         if (f && outer && cube && shadow) {
           // Height shows as the die moving up the screen and growing slightly.
-          outer.style.transform = `translate(${f.x}px, ${f.y - f.z * 0.55}px) scale(${1 + f.z / 700})`;
-          cube.style.transform = `rotateX(${f.rx}deg) rotateY(${f.ry}deg) rotateZ(${f.rz}deg)`;
+          // Summoned: they swell out of a point of light and spin up in the first half second.
+          const sum = Math.min(1, elapsed / 0.5);
+          const pop = 1 - Math.pow(1 - sum, 3);
+          outer.style.transform = `translate(${f.x}px, ${f.y - f.z * 0.55}px) scale(${pop * (1 + f.z / 700)})`;
+          cube.style.transform = `rotateX(${f.rx + (1 - pop) * 360}deg) rotateY(${f.ry + (1 - pop) * 540}deg) rotateZ(${f.rz}deg)`;
           shadow.style.transform = `translate(${f.x}px, ${f.y}px) scale(${1 - f.z / 500})`;
           shadow.style.opacity = String(Math.max(0.15, 0.45 - f.z / 900));
         }
         while (pending[i].length && pending[i][0].t <= elapsed) {
-          sfxDiceImpact(pending[i].shift()!.strength);
+          const imp = pending[i].shift()!;
+          sfxDiceImpact(imp.strength);
+          sparkleAtElement(outer, { count: imp.strength > 0.5 ? 12 : 6, spread: 55, size: 13 });
         }
       });
       if (elapsed * 1000 < endMs) {
