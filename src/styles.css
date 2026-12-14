@@ -1198,3 +1198,6 @@
   font-size: 34px;
   animation-duration: 6.5s;
 }
+
+/* A tile you switched off for the chow: dimmed and still, click again to turn it back on. */
+.tile-btn.claim-off { opacity: .45; filter: grayscale(.6); }

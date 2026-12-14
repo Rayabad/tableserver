@@ -171,10 +171,16 @@ export function MahjongTable({
     else onSelect(t.id);
   };
   const [chowPick, setChowPick] = useState(false);
+  // Tile kinds you have switched off for the chow: click a glowing tile to turn it off or on.
+  const [chowOff, setChowOff] = useState<string[]>([]);
 
+  // Close the chow picker only when the claim itself changes. `view.phase` is rebuilt on every tick,
+  // so depending on the object closed the picker a moment after it opened, leaving the chow stuck.
+  const phaseKey = view.phase.t === "claims" ? `claims:${view.phase.tile.id}` : view.phase.t;
   useEffect(() => {
     setChowPick(false);
-  }, [view.phase]);
+    setChowOff([]);
+  }, [phaseKey]);
 
   const byRel = useMemo(() => {
     const map = { north: 2 as Seat, east: 1 as Seat, west: 3 as Seat, south: you };
@@ -372,20 +378,23 @@ export function MahjongTable({
       return { claim: c, tiles, breaksHouse: tiles.some((t) => houses.ids.has(t.id)) };
     });
   }, [chows, arranged, houses]);
+  const chowCandKinds = useMemo(() => new Set(chowChoices.flatMap((c) => c.tiles.map((t) => t.kind as string))), [chowChoices]);
+  const activeChows = useMemo(() => chowChoices.filter((c) => !c.tiles.some((t) => chowOff.includes(t.kind as string))), [chowChoices, chowOff]);
+  const toggleChowKind = (kind: string) => setChowOff((cur) => (cur.includes(kind) ? cur.filter((k) => k !== kind) : [...cur, kind]));
   // Pong / chow on offer: the hand tiles it would use glow and wiggle. If they already sit in a complete set of yours, you may want to pass.
   const claimUse = useMemo(() => {
     const use = new Set<string>();
     if (!claiming) return use;
     const last = view.discards[view.discards.length - 1]?.tile;
     for (const c of claims) {
-      if (c.kind === "chow") chowChoices.find((x) => x.claim === c)?.tiles.forEach((t) => use.add(t.id));
+      if (c.kind === "chow") activeChows.find((x) => x.claim === c)?.tiles.forEach((t) => use.add(t.id));
       if ((c.kind === "pung" || c.kind === "kong") && last) {
         let n = 0;
         for (const t of arranged) if (t.kind === last.kind && n < (c.kind === "pung" ? 2 : 3)) (use.add(t.id), n++);
       }
     }
     return use;
-  }, [claiming, claims, view.discards, arranged, chowChoices]);
+  }, [claiming, claims, view.discards, arranged, activeChows]);
   const claimBreaksHouse = [...claimUse].some((id) => houses.ids.has(id));
   const doDiscard = (id: string) => {
     if (drawFly) return;
@@ -443,9 +452,10 @@ export function MahjongTable({
   }, [isResult]);
 
   const doChow = () => {
-    if (chowChoices.length > 1) setChowPick(true);
+    if (activeChows.length === 0) return;
+    if (activeChows.length > 1) setChowPick(true);
     else {
-      const c = chowChoices[0];
+      const c = activeChows[0];
       onAction({
         type: "claim",
         seat: you,
@@ -691,6 +701,7 @@ export function MahjongTable({
                 drag?.id === t.id && "dragging",
                 dropBefore && "drop-before",
                 dropAfter && "drop-after",
+                claiming && chowCandKinds.has(t.kind as string) && chowOff.includes(t.kind as string) && "claim-off",
                 claimUse.has(t.id) && (houses.ids.has(t.id) ? "claim-use claim-warn" : "claim-use"),
                 hints.some((h) => h.id === t.id) && "tile-hint",
                 hints.some((h) => h.id === t.id && h.best) && "best",
@@ -699,6 +710,10 @@ export function MahjongTable({
               )}
               onClick={() => {
                 if (drawFly || suppressClick.current) return;
+                if (claiming && chowCandKinds.has(t.kind as string)) {
+                  toggleChowKind(t.kind as string);
+                  return;
+                }
                 if (!yourTurnDiscard) {
                   onSelect(selectedId === t.id ? null : t.id);
                   return;
@@ -801,7 +816,7 @@ export function MahjongTable({
 
         {chowPick ? (
           <div className="chow-pick">
-            {chowChoices.map((c, i) => (
+            {activeChows.map((c, i) => (
               <button
                 key={i}
                 type="button"
