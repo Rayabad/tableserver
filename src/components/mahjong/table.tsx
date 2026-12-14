@@ -755,12 +755,12 @@ export function MahjongTable({
           ))}
           {claiming || has("mahjong") || mode3d ? (
             <div className="claim-group">
-              <Button variant="claim" className={cn(claiming && has("chow") && "claim-blink")} disabled={!has("chow")} onClick={doChow}>
+              <Button variant="claim" className={cn(claiming && stage === "ready" && has("chow") && "claim-blink")} disabled={!has("chow")} onClick={doChow}>
                 Chow
               </Button>
               <Button
                 variant="claim"
-                className={cn(claiming && has("pung") && "claim-blink")}
+                className={cn(claiming && stage === "ready" && has("pung") && "claim-blink")}
                 disabled={!has("pung")}
                 onClick={() => onAction({ type: "claim", seat: you, kind: "pung" })}
               >
@@ -768,7 +768,7 @@ export function MahjongTable({
               </Button>
               <Button
                 variant="claim"
-                className={cn(claiming && has("kong") && "claim-blink")}
+                className={cn(claiming && stage === "ready" && has("kong") && "claim-blink")}
                 disabled={!has("kong")}
                 onClick={() => onAction({ type: "claim", seat: you, kind: "kong" })}
               >
@@ -776,7 +776,7 @@ export function MahjongTable({
               </Button>
               <Button
                 variant="mahjong"
-                className={cn(claiming && has("mahjong") && "claim-blink")}
+                className={cn(claiming && stage === "ready" && has("mahjong") && "claim-blink")}
                 disabled={!has("mahjong")}
                 onClick={() => onAction({ type: "claim", seat: you, kind: "mahjong" })}
               >

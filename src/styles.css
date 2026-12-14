@@ -1075,7 +1075,7 @@
 
 /* 3D layout: your hand lies on the table. The rack overlaps the bottom of the picture, the controls sit just under it. */
 .felt-wrap.is-3d { min-height: 600px; }
-.player-panel.is-3d-bar { position: relative; z-index: 6; margin-top: calc(-1 * var(--below-frame, -255px) - 383px * var(--frame-k, 1)); padding-top: 0; row-gap: 0; }
+.player-panel.is-3d-bar { position: relative; z-index: 6; margin-top: -128px; padding-top: 0; row-gap: 0; }
 .is-3d-bar > .hand-rack {
   background: linear-gradient(to top, rgba(6, 18, 12, .72), rgba(6, 18, 12, 0));
   border-radius: 0 0 18px 18px;
@@ -1165,8 +1165,8 @@
 .portrait3d .portrait3d-plate { display: none; }
 
 /* v17: perspective on the side characters so their hands lie along the table edge */
-.portrait3d.is-west.is-rig .rig-portrait { transform: perspective(900px) rotateY(24deg) rotateZ(-4deg); transform-origin: 50% 100%; }
-.portrait3d.is-east.is-rig .rig-portrait { transform: perspective(900px) rotateY(-24deg) rotateZ(4deg); transform-origin: 50% 100%; }
+.portrait3d.is-west.is-rig .rig-portrait { transform: rotate(-12deg); transform-origin: 50% 100%; }
+.portrait3d.is-east.is-rig .rig-portrait { transform: rotate(12deg); transform-origin: 50% 100%; }
 
 /* v17: magnifier for discards and opponents' laid tiles */
 .tile-magnifier {
