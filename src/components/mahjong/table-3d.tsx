@@ -27,6 +27,7 @@ function rigLook(w: "north" | "west" | "east", at: "pile" | "north" | "west" | "
 }
 import type { ClientView, Seat, Tile } from "@/lib/mahjong/types";
 import { HAND_SHIFT_X, HAND_SPACING, WALL_SCALE, discardSlot, handScale, WALL_STACKS, handAlong, wallTile, type WallSide } from "@/components/mahjong/table-coords";
+import { chimeDealCast, chimeDealDone, chimeDealFly, chimeDealStand } from "@/lib/mahjong/audio";
 import { COUNT_HOP, COUNT_LEAP, COUNT_LEVITATE, bonusStackAt, breakPoint, buildCount, buildDeal, buildFlowers, laidSlot, standYawFor, type CountPlan, type DealSpec, type FlowerSpec } from "@/components/mahjong/deal-anim";
 
 /** Shared clock for the deal: `t0` is when it began (three.js seconds); `done` once it is over. */
@@ -338,6 +339,7 @@ function Tile3D({
   const back = getBackMat();
 
   // Selected tiles rise a little: ease toward the target height each frame.
+  const dealSnd = useRef({ fly: false, stand: false });
   const born = useRef<number | null>(null);
   const risen = useRef(!rise);
   useFrame((state) => {
@@ -349,6 +351,8 @@ function Tile3D({
       if (deal.vanishAt !== undefined && flowerClock && dealElapsed(flowerClock.current, state.clock.elapsedTime) >= deal.vanishAt) {
         g.visible = false;
       }
+      if (el >= deal.start && !dealSnd.current.fly) { dealSnd.current.fly = true; chimeDealFly(); }
+      if (el >= deal.standAt && !dealSnd.current.stand) { dealSnd.current.stand = true; chimeDealStand(); }
       const sp = sparks.current;
       if (sp) {
         const flying = el >= deal.start && el < deal.start + deal.fly + 0.3;
@@ -480,6 +484,7 @@ function DealClockSync({ clock, dealing }: { clock: React.MutableRefObject<DealC
     } else if (!dealing && c.on) {
       c.on = false;
       c.done = true;
+      chimeDealDone();
     }
   });
   return null;
@@ -871,11 +876,13 @@ function BreakMarker({ pos, dir }: { pos: [number, number, number]; dir: [number
 /** A spinning gold summoning circle on the felt where each pile is about to be called. */
 function MagicCircle({ at, center, clock }: { at: number; center: [number, number, number]; clock: React.MutableRefObject<DealClock> }) {
   const mesh = useRef<THREE.Mesh>(null);
+  const cast = useRef(false);
   useFrame((state) => {
     const m = mesh.current;
     if (!m) return;
     const el = dealElapsed(clock.current, state.clock.elapsedTime);
     const u = (el - (at - 0.3)) / 2.4;
+    if (u > 0 && !cast.current) { cast.current = true; chimeDealCast(); }
     const on = u > 0 && u < 1;
     m.visible = on;
     if (!on) return;

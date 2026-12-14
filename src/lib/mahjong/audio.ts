@@ -184,6 +184,42 @@ export function chimeWin() {
   setTimeout(celebrationMusic, 1200); // the party tune follows the opening run
 }
 
+/* ---- The magic deal: a tune that follows the tiles as they are summoned, fly in and stand up in the rack ---- */
+let lastDealNote = 0;
+let dealStep = 0;
+function dealGate(minGap: number): boolean {
+  const now = Date.now();
+  if (now - lastDealNote < minGap) return false;
+  lastDealNote = now;
+  return true;
+}
+/** A tile leaves the wall: a tiny rising sparkle, walking up and down the scale so the stream of tiles sounds like a tune. */
+export function chimeDealFly() {
+  if (!dealGate(70)) return;
+  const walk = [0, 2, 4, 3, 5, 4, 6, 5, 7, 6, 4, 5];
+  const n = walk[dealStep++ % walk.length];
+  bell(PENTA[n], 0, 0.45, 0.07);
+}
+/** A tile stands up in the rack: a soft, higher bell. */
+export function chimeDealStand() {
+  if (!dealGate(60)) return;
+  const n = 4 + (dealStep++ % 5);
+  bell(PENTA[n], 0, 0.55, 0.06);
+  bell(PENTA[n - 2], 0.05, 0.4, 0.035);
+}
+/** A magic circle opens over a pile: a warm three-note swell. */
+export function chimeDealCast() {
+  bell(PENTA[0], 0, 1.1, 0.14);
+  bell(PENTA[2], 0.09, 1.1, 0.12);
+  bell(PENTA[4], 0.18, 1.3, 0.12);
+}
+/** Every hand is arranged: a shimmering finish. */
+export function chimeDealDone() {
+  [3, 4, 5, 6, 7, 8].forEach((n, i) => bell(PENTA[n], i * 0.07, 1.2, 0.13));
+  bell(PENTA[2], 0.45, 1.6, 0.12);
+  bell(PENTA[5], 0.45, 1.6, 0.1);
+}
+
 /** A short plucked note (triangle with a quick decay) for the celebration tune. */
 function pluck(freq: number, when: number, dur: number, gain: number) {
   const c = getCtx();
