@@ -1165,8 +1165,8 @@
 .portrait3d .portrait3d-plate { display: none; }
 
 /* v17: perspective on the side characters so their hands lie along the table edge */
-.portrait3d.is-west.is-rig .rig-portrait { transform: rotate(-12deg); transform-origin: 50% 100%; }
-.portrait3d.is-east.is-rig .rig-portrait { transform: rotate(12deg); transform-origin: 50% 100%; }
+.portrait3d.is-west.is-rig .rig-portrait { transform: skewY(-12deg); transform-origin: 50% 100%; }
+.portrait3d.is-east.is-rig .rig-portrait { transform: skewY(12deg); transform-origin: 50% 100%; }
 
 /* v17: magnifier for discards and opponents' laid tiles */
 .tile-magnifier {

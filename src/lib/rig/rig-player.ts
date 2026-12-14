@@ -33,6 +33,8 @@ export type RigInput = {
   gestureId?: number;
 };
 
+/** Bump when the character art changes: the files are cached for a week, so the new version name makes browsers fetch them again. */
+const PACK_V = "v=17";
 const GRID = 22;
 const ease = (t: number) => t * t * (3 - 2 * t);
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
@@ -73,7 +75,7 @@ export class RigPlayer {
   private idleGlance = { x: 0, y: 0, until: 0 };
 
   async mount(host: HTMLElement, baseUrl: string) {
-    const pack: RigPack = await (await fetch(`${baseUrl}/pack.json`)).json();
+    const pack: RigPack = await (await fetch(`${baseUrl}/pack.json?${PACK_V}`)).json();
     this.pack = pack;
     await this.app.init({ width: pack.image_w, height: pack.image_h, backgroundAlpha: 0, antialias: true, autoDensity: false, resolution: 1 });
     if (this.dead) {
@@ -89,7 +91,7 @@ export class RigPlayer {
     const gests = pack.gestures ?? [];
     const ext = pack.ext ?? "png";
     const names = ["base", ...pack.patches.map((n) => `patch_${n}`), ...poses.map((n) => `pose_${n}`), ...gests.map((n) => `gesture_${n}`)];
-    const tex = (await Promise.all(names.map((n) => Assets.load<Texture>({ src: `${baseUrl}/${n}.${ext}`, parser: "loadTextures" })))) as Texture[];
+    const tex = (await Promise.all(names.map((n) => Assets.load<Texture>({ src: `${baseUrl}/${n}.${ext}?${PACK_V}`, parser: "loadTextures" })))) as Texture[];
     if (this.dead) return;
     const mk = (t: Texture) => new MeshPlane({ texture: t, verticesX: GRID, verticesY: GRID });
     this.base = mk(tex[0]);
