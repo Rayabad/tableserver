@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ClientView, Seat } from "@/lib/mahjong/types";
 import { isMuted } from "@/lib/mahjong/audio";
 import { labelKind } from "@/lib/mahjong/tiles";
+import { EXPRESSIONS, pickLine, type ExpressionKey, type Face, type GestureName } from "@/lib/mahjong/expressions";
 
 /**
  * Cartoon player avatars. Each face is drawn from SVG shapes; its skin, hair,
@@ -13,7 +14,7 @@ import { labelKind } from "@/lib/mahjong/tiles";
 
 export type Mood = "calm" | "happy" | "excited" | "sad";
 export type Say = { text: string; id: number };
-export type Reaction = { talking: boolean; mood: Mood; say?: Say; dance?: boolean };
+export type Reaction = { talking: boolean; mood: Mood; say?: Say; dance?: boolean; face?: Face; gesture?: { name: GestureName; id: number } };
 
 /** What the avatar says for each call. Filipino terms as the players use them. */
 export const CALL_TEXT = {
@@ -202,12 +203,96 @@ export function useSeatMoods(view: ClientView): Record<number, Reaction> {
     speakCall(text, view.players[seat]?.name ?? String(seat));
   };
 
+  const later = (ms: number, fn: () => void) => {
+    timers.current.push(window.setTimeout(fn, ms));
+  };
+  /** Show an entry of the expression table on a seat: its face, hand gesture, mood and balloon (alternating Tagalog / English). */
+  const emote = (seat: Seat, key: ExpressionKey, opts: { force?: boolean; prefix?: string; ms?: number } = {}) => {
+    const ex = EXPRESSIONS[key];
+    const line = pickLine(key, opts.force);
+    if (line === null) return false;
+    sayCounter.current += 1;
+    const id = sayCounter.current;
+    const exm = ex as { face?: Face; gesture?: GestureName; mood?: Mood };
+    flash(
+      seat,
+      { talking: true, mood: exm.mood ?? "calm", face: exm.face, gesture: exm.gesture ? { name: exm.gesture, id } : undefined, say: { text: (opts.prefix ?? "") + line, id } },
+      opts.ms ?? SAY_MS,
+    );
+    const tk = tokens.current[seat];
+    later(TALK_MS, () => {
+      if (tokens.current[seat] !== tk) return;
+      setMoods((cur) => cur.map((r, i) => (i === seat ? { ...r, talking: false } : r)));
+    });
+    return true;
+  };
+  const roundSeen = useRef(-1);
+  const meldsSaid = useRef(new Set<number>());
+  const flowersSeen = useRef(view.players.map((p) => p.flowers.length));
+  const roundStart = useRef(Date.now());
+  const lastWinnerSeat = useRef<number | null>(null);
+  const turnKey = view.phase.t === "draw" || view.phase.t === "discard" ? `${view.phase.t}-${view.phase.seat}-${view.discards.length}` : "";
+
+  // A new round: the mano calls the table to order; after a loss the loser asks for a rematch.
+  useEffect(() => {
+    if (roundSeen.current === view.round) return;
+    const first = roundSeen.current === -1 && view.round <= 1;
+    roundSeen.current = view.round;
+    meldsSaid.current.clear();
+    roundStart.current = Date.now();
+    flowersSeen.current = view.players.map((p) => p.flowers.length);
+    later(1500, () => emote(view.dealer, "gameStart", { force: true }));
+    if (!first && lastWinnerSeat.current !== null) {
+      const losers = view.players.map((p) => p.seat).filter((s) => s !== lastWinnerSeat.current && s !== view.you && s !== view.dealer);
+      if (losers.length) later(4200, () => emote(losers[Math.floor(Math.random() * losers.length)], "rematch", { force: true }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view.round]);
+
+  // Each turn: a drawing seat sometimes narrates; a thinking seat sometimes muses; and if the table waits on you too long, the others nag.
+  useEffect(() => {
+    if (!turnKey) return;
+    const ph = view.phase;
+    if (ph.t !== "draw" && ph.t !== "discard") return;
+    const seat = ph.seat;
+    if (Date.now() - roundStart.current < 14000) return; // let the deal finish first
+    if (seat !== view.you) {
+      if (ph.t === "draw") emote(seat, "draw");
+      else if (!emote(seat, "chooseDiscard")) emote(seat, "thinking");
+    } else {
+      const others = view.players.map((p) => p.seat).filter((s) => s !== view.you);
+      const id = window.setTimeout(() => {
+        const right = others[Math.floor(Math.random() * others.length)];
+        emote(right, Math.random() < 0.5 ? "hurryRight" : "hurryLeft", { force: true });
+      }, 16000);
+      timers.current.push(id);
+      return () => window.clearTimeout(id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turnKey]);
+
+  // A bonus flower declared in the middle of play.
+  useEffect(() => {
+    view.players.forEach((p, i) => {
+      if (p.flowers.length > (flowersSeen.current[i] ?? 0) && Date.now() - roundStart.current > 14000 && p.seat !== view.you) emote(p.seat, "flower", { force: true });
+      flowersSeen.current[i] = p.flowers.length;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view.players.map((p) => p.flowers.length).join(",")]);
+
   useEffect(() => {
     if (view.discards.length > prevDiscards.current) {
       const last = view.discards[view.discards.length - 1];
       const from = last.from;
       // Every discard is called out in a balloon, like a real table ("Three dots", "Red dragon"); the mouth moves briefly.
       say(from, labelKind(last.tile.kind));
+      if (from !== view.you) {
+        const thrownBefore = view.discards.slice(0, -1).some((d) => d.tile.kind === last.tile.kind);
+        later(1700, () => {
+          if (thrownBefore) emote(from, "safeDiscard");
+          else emote(from, "discardTap");
+        });
+      }
       setMoods((cur) => cur.map((r, i) => (i === from ? { ...r, talking: true } : r)));
       const tk = tokens.current[from];
       timers.current.push(
@@ -224,6 +309,18 @@ export function useSeatMoods(view: ClientView): Record<number, Reaction> {
         const newest = p.melds[p.melds.length - 1];
         flash(p.seat, { mood: "excited" }, EXCITE_MS);
         say(p.seat, CALL_TEXT[newest.type]);
+        // The call word comes first; then the table's reaction: finger raised, or a laugh at the gift.
+        later(1200, () => {
+          if (!emote(p.seat, "feedGift", { ms: 2400 })) emote(p.seat, "callTile", { ms: 2400 });
+        });
+        if (newest.type === "kong") {
+          const others = view.players.map((q) => q.seat).filter((s) => s !== p.seat && s !== view.you);
+          if (others.length) later(900, () => emote(others[Math.floor(Math.random() * others.length)], "surprise", { force: true }));
+        }
+        if (p.melds.length >= 3 && !meldsSaid.current.has(p.seat) && p.seat !== view.you) {
+          meldsSaid.current.add(p.seat);
+          later(4200, () => emote(p.seat, "almostOut", { force: true }));
+        }
       }
       prevMelds.current[i] = p.melds.length;
     });
@@ -246,9 +343,26 @@ export function useSeatMoods(view: ClientView): Record<number, Reaction> {
         if (res.way === "bunot") parts.push(CALL_TEXT.bunot);
         if (res.way === "bisaklat") parts.push("Bisaklat!");
         if (!parts.length) parts.push(CALL_TEXT.mahjong);
+        lastWinnerSeat.current = winner;
         say(winner, parts.join(" "));
         // The seated dance: bobs and sways on the beat of the celebration tune (150 bpm), then settles.
-        flash(winner, { mood: "excited", dance: true }, DANCE_MS);
+        flash(winner, { mood: "excited", dance: true, face: "laugh", gesture: { name: "cheer", id: sayCounter.current } }, DANCE_MS);
+        // Then the winner's taunt, and the losers' reactions.
+        later(2200, () => {
+          sayCounter.current += 1;
+          const line = pickLine("win", true) ?? "";
+          setMoods((cur) => cur.map((r, i) => (i === winner ? { ...r, say: { text: line, id: sayCounter.current } } : r)));
+        });
+        const losers = view.players.map((p) => p.seat).filter((s) => s !== winner && s !== view.you);
+        const sudden = res.way === "bunot" || res.way === "bisaklat" || res.patterns.includes("Siete pares");
+        if (losers.length) {
+          const pickA = losers[Math.floor(Math.random() * losers.length)];
+          later(1400, () => emote(pickA, sudden ? "surprise" : "lose", { force: true, ms: 4200 }));
+          if (sudden && losers.length > 1) {
+            const pickB = losers.find((s) => s !== pickA)!;
+            later(2800, () => emote(pickB, "lose", { force: true, ms: 3600 }));
+          }
+        }
       } else {
         lastWinner.current = null;
       }

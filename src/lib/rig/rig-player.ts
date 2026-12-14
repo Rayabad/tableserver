@@ -31,10 +31,12 @@ export type RigInput = {
   /** Play a one-off hand gesture by name (speak, point, cheer, reach, push, tap). Change `gestureId` to fire again. */
   gesture?: string;
   gestureId?: number;
+  /** Hold a painted expression: ee (smile), wink, closed (eyes shut), oh, laugh or sad. */
+  face?: string;
 };
 
 /** Bump when the character art changes: the files are cached for a week, so the new version name makes browsers fetch them again. */
-const PACK_V = "v=19";
+const PACK_V = "v=20";
 const GRID = 22;
 const ease = (t: number) => t * t * (3 - 2 * t);
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
@@ -273,14 +275,18 @@ export class RigPlayer {
     const sm = Math.min(1, Math.max(0, (cover - 0.55) / 0.45));
     this.base.alpha = 1 - sm * sm * (3 - 2 * sm);
     const keep = (1 - posed) * (1 - gestAmt); // expression patches are drawn for the front-facing head only
-    this.setVis("closed", Math.min(1, eyeClosed) * (1 - wink) * (1 - lc) * keep, dt, 40);
-    this.setVis("wink", wink * (1 - lc) * keep, dt, 30);
-    this.setVis("laugh", lc * keep, dt, 22);
-    this.setVis("ah", ah * (1 - lc) * keep, dt, 26);
-    this.setVis("oh", oh * (1 - lc) * keep, dt, 26);
+    // A face asked for by name (from the expression table) is held for as long as it is set.
+    const fc = inp.face;
+    const held = (n: string) => (fc === n ? 1 : 0);
+    const free = fc ? 0 : 1; // blinks, winks and laughs are paused while a face is held
+    this.setVis("closed", Math.max(Math.min(1, eyeClosed) * (1 - wink) * (1 - lc) * free, held("closed")) * keep, dt, 40);
+    this.setVis("wink", Math.max(wink * (1 - lc) * free, held("wink")) * keep, dt, 30);
+    this.setVis("laugh", Math.max(lc * free, held("laugh")) * keep, dt, 22);
+    this.setVis("ah", ah * (1 - Math.max(lc * free, held("laugh"))) * keep, dt, 26);
+    this.setVis("oh", Math.max(oh * (1 - lc), held("oh")) * keep, dt, 26);
     const talkIdle = ah + oh > 0.1 ? 0 : 1;
-    this.setVis("sad", (inp.mood === "sad" ? 1 : 0) * (1 - lc) * keep * (1 - eyeClosed) * talkIdle, dt, 6);
-    this.setVis("ee", (inp.mood === "happy" ? 0.9 : 0) * (1 - lc) * keep * talkIdle, dt, 6);
+    this.setVis("sad", Math.max((inp.mood === "sad" ? 1 : 0) * (1 - lc) * (1 - eyeClosed) * talkIdle, held("sad")) * keep, dt, 6);
+    this.setVis("ee", Math.max((inp.mood === "happy" ? 0.9 : 0) * (1 - lc) * talkIdle, held("ee")) * keep, dt, 6);
     // --- deform the mesh: turn / nod / tilt the head around the neck, breathe with the body ---
     const [px, py] = this.pack.pivot;
     const calm = 1 - posed * 0.75;

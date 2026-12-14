@@ -15,14 +15,16 @@ import { RigPortrait } from "@/components/mahjong/rig-portrait";
 const RIG_PACKS: Partial<Record<"north" | "west" | "east", string>> = { north: "/characters/arnold", east: "/characters/danny", west: "/characters/mendra" };
 const SEAT_X = { west: -1, north: 0, east: 1, south: 0 } as const;
 /** Where a character at seat `w` looks, as -1..1 sideways and down: at the discard pile, or at another player. */
-function rigLook(w: "north" | "west" | "east", at: "pile" | "north" | "west" | "east" | "south") {
+function rigLook(w: "north" | "west" | "east", at: "pile" | "hand" | "north" | "west" | "east" | "south") {
   // Danny is drawn in profile already facing the table, so he only turns to face the viewer when he looks at you (south).
   if (w === "east" || w === "west") {
     if (at === "pile") return { x: -0.05, y: 0.3 };
+    if (at === "hand") return { x: -0.05, y: 0.75 };
     if (at === "south") return { x: 0.9, y: 0.5 };
     return { x: -0.3, y: 0.1 };
   }
   if (at === "pile") return { x: -SEAT_X[w] * 0.6, y: 0.3 };
+  if (at === "hand") return { x: 0, y: 0.8 };
   return { x: Math.sign(SEAT_X[at] - SEAT_X[w]) * 0.9, y: at === "south" ? 0.8 : 0.1 };
 }
 import type { ClientView, Seat, Tile } from "@/lib/mahjong/types";
@@ -1245,6 +1247,9 @@ export function Table3D({
   useEffect(() => { if (turnWhere === "south") chimeYourTurn(); }, [turnWhere]);
   if (turnWhere !== lastTurnW.current) { lastTurnW.current = turnWhere; if (turnWhere) turnN.current++; }
   if (castWhere !== lastCastW.current) { lastCastW.current = castWhere ?? null; if (castWhere) castN.current++; }
+  // Everyone watches their own tiles and the table; only when it is YOUR move do they look up at you.
+  const gazeFor = (w: "north" | "west" | "east"): "pile" | "hand" | "south" =>
+    throwing ? "pile" : turnWhere === "south" ? "south" : turnWhere === w ? "hand" : "pile";
   const turnSparks = (
     <>
       <i className="turn-aura" />
@@ -1426,13 +1431,14 @@ export function Table3D({
                     pack={RIG_PACKS[w]!}
                     talking={r.talking}
                     mood={r.mood}
-                    lookX={rigLook(w, throwing ? "pile" : turnWhere && turnWhere !== w ? turnWhere : "pile").x}
-                    lookY={rigLook(w, throwing ? "pile" : turnWhere && turnWhere !== w ? turnWhere : "pile").y}
-                    gesture={throwing && turnWhere === w ? "push" : castWhere === w ? "point" : turnWhere === w ? "reach" : undefined}
-                    gestureId={throwing && turnWhere === w ? [...throwing.id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7) : castWhere === w ? 1000 + castN.current : turnN.current}
+                    lookX={rigLook(w, gazeFor(w)).x}
+                    lookY={rigLook(w, gazeFor(w)).y}
+                    face={r.face}
+                    gesture={r.gesture ? r.gesture.name : throwing && turnWhere === w ? "push" : castWhere === w ? "point" : turnWhere === w ? "reach" : undefined}
+                    gestureId={r.gesture ? 2000 + r.gesture.id : throwing && turnWhere === w ? [...throwing.id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7) : castWhere === w ? 1000 + castN.current : turnN.current}
                   />
                 ) : (
-                  <PortraitFace where={w} src={`/portraits/${w}.png`} alt={p.name} talking={r.talking} mood={r.mood} gaze={throwing ? "pile" : turnWhere && turnWhere !== w ? turnWhere : "pile"} />
+                  <PortraitFace where={w} src={`/portraits/${w}.png`} alt={p.name} talking={r.talking} mood={r.mood} gaze={gazeFor(w) === "south" ? "south" : "pile"} />
                 )}
                 <i className="cast-orb a" />
                 <i className="cast-orb b" />

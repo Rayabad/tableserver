@@ -768,37 +768,42 @@ export function MahjongTable({
               Secret kang
             </Button>
           ))}
-          {claiming || has("mahjong") || mode3d ? (
+          {claiming || has("mahjong") ? (
             <div className="claim-group">
-              <Button variant="claim" className={cn(claiming && stage === "ready" && has("chow") && "claim-blink")} disabled={!has("chow")} onClick={doChow}>
-                Chow
-              </Button>
-              <Button
-                variant="claim"
-                className={cn(claiming && stage === "ready" && has("pung") && "claim-blink")}
-                disabled={!has("pung")}
-                onClick={() => onAction({ type: "claim", seat: you, kind: "pung" })}
-              >
-                Pong
-              </Button>
-              <Button
-                variant="claim"
-                className={cn(claiming && stage === "ready" && has("kong") && "claim-blink")}
-                disabled={!has("kong")}
-                onClick={() => onAction({ type: "claim", seat: you, kind: "kong" })}
-              >
-                Kang
-              </Button>
-              <Button
-                variant="mahjong"
-                className={cn(claiming && stage === "ready" && has("mahjong") && "claim-blink")}
-                disabled={!has("mahjong")}
-                onClick={() => onAction({ type: "claim", seat: you, kind: "mahjong" })}
-              >
-                Mahjong
-              </Button>
-              {claiming || mode3d ? (
-                <Button variant="ghost" disabled={!claiming} onClick={() => onAction({ type: "pass", seat: you })}>
+              {has("chow") ? (
+                <Button variant="claim" className={cn(claiming && stage === "ready" && "claim-blink")} onClick={doChow}>
+                  Chow
+                </Button>
+              ) : null}
+              {has("pung") ? (
+                <Button
+                  variant="claim"
+                  className={cn(claiming && stage === "ready" && "claim-blink")}
+                  onClick={() => onAction({ type: "claim", seat: you, kind: "pung" })}
+                >
+                  Pong
+                </Button>
+              ) : null}
+              {has("kong") ? (
+                <Button
+                  variant="claim"
+                  className={cn(claiming && stage === "ready" && "claim-blink")}
+                  onClick={() => onAction({ type: "claim", seat: you, kind: "kong" })}
+                >
+                  Kang
+                </Button>
+              ) : null}
+              {has("mahjong") ? (
+                <Button
+                  variant="mahjong"
+                  className={cn(claiming && stage === "ready" && "claim-blink")}
+                  onClick={() => onAction({ type: "claim", seat: you, kind: "mahjong" })}
+                >
+                  Mahjong
+                </Button>
+              ) : null}
+              {claiming ? (
+                <Button variant="ghost" onClick={() => onAction({ type: "pass", seat: you })}>
                   Pass
                 </Button>
               ) : null}
