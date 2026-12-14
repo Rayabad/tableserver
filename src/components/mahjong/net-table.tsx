@@ -68,7 +68,6 @@ export function NetTable({
       const prev = cur.phase.t;
       const next = reduce(cur, action, performance.now());
       if (next === cur) return;
-      if (action.type === "discard") sfxDiscard();
       if (action.type === "claim") sfxClaim();
       if (next.phase.t === "result" && prev !== "result") sfxWin();
       matchRef.current = next;
@@ -131,8 +130,8 @@ export function NetTable({
 
   useEffect(() => {
     if (role !== "host" || !match) return;
-    let raf = 0;
-    const loop = (now: number) => {
+    const id = window.setInterval(() => {
+      const now = performance.now();
       const cur = matchRef.current;
       if (cur) {
         const phase = cur.phase;
@@ -149,10 +148,8 @@ export function NetTable({
           if (action) applyHost(action);
         }
       }
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    }, 150);
+    return () => window.clearInterval(id);
   }, [role, match, applyHost]);
 
   function deal(fillHouse: boolean) {

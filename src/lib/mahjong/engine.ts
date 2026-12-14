@@ -564,6 +564,7 @@ export function selectView(state: MatchState, you: Seat): ClientView {
     deadLeft: state.dead.length,
     log: state.log,
     round: state.round,
+    seed: state.seed,
     dealer: state.dealer,
     legalClaims,
     canSecretKong,

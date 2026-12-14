@@ -30,13 +30,10 @@ export function GameApp() {
 
   useEffect(() => {
     if (screen !== "table" || net) return;
-    let raf = 0;
-    const loop = (now: number) => {
-      useMahjong.getState().tick(now);
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    // Turn timers are seconds long; checking ~7x/s is plenty and avoids a
+    // per-frame loop. tick() only updates state when it takes an action.
+    const id = window.setInterval(() => useMahjong.getState().tick(performance.now()), 150);
+    return () => window.clearInterval(id);
   }, [screen, net]);
 
   const toggleMute = () => {

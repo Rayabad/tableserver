@@ -76,6 +76,9 @@ interface PeerSlot {
 
 const FAST_POLL_MS = 400;
 const IDLE_POLL_MS = 2000;
+/** Roster poll when everyone is connected: still needed to hear new joiners
+ * and departures, but turn-based play doesn't need 2s resolution. */
+const CONNECTED_POLL_MS = 10_000;
 const PING_INTERVAL_MS = 2000;
 const STALL_MS = 10_000;
 const MAX_RECOVERY_ATTEMPTS = 3;
@@ -123,7 +126,7 @@ export class P2PRoom {
       // First poll can fail transiently; the scheduled loop below retries.
     }
     if (this.closed) return;
-    this.schedulePoll(this.anyPairConnecting() ? FAST_POLL_MS : IDLE_POLL_MS);
+    this.schedulePoll(this.pollDelay());
     this.pingTimer = setInterval(() => {
       this.pingAll();
       this.watchdog();
@@ -175,6 +178,11 @@ export class P2PRoom {
     this.pollTimer = setTimeout(() => void this.poll(), delay);
   }
 
+  private pollDelay(): number {
+    if (this.anyPairConnecting()) return FAST_POLL_MS;
+    return this.peers.size > 0 ? CONNECTED_POLL_MS : IDLE_POLL_MS;
+  }
+
   private anyPairConnecting(): boolean {
     for (const s of this.peers.values()) {
       // Terminal pairs (NAT-blocked after all recovery attempts) must not pin
@@ -217,7 +225,7 @@ export class P2PRoom {
     } catch {
       // Transient poll failures are expected (tab sleep, deploy roll); retry.
     }
-    this.schedulePoll(this.anyPairConnecting() ? FAST_POLL_MS : IDLE_POLL_MS);
+    this.schedulePoll(this.pollDelay());
   }
 
   private reconcileRoster(peers: { id: string; name: string }[]): void {
