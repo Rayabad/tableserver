@@ -581,6 +581,7 @@ function FlowerMarker({
 const THROW_RISE = 0.6;
 const THROW_HOLD = 1.0;
 const THROW_FALL = 0.55;
+const JOIN_FLY = 0.8;
 const DRAW_RISE = 1.4;
 const DRAW_HOLD = 3.0;
 const DRAW_INTO = 0.9;
@@ -666,17 +667,30 @@ function DiscardThrow({
   kind,
   from,
   to,
+  wait,
+  joinTo,
+  onJoined,
   onDone,
 }: {
   kind: string;
   from: [number, number, number];
   to: [number, number, number];
+  /** True while you still have a Pong, Chow, Kang or Mahjong to decide: the tile stays hovering. */
+  wait: boolean;
+  /** Where the tile goes if somebody claimed it (their new set), else null and it lands on the pile. */
+  joinTo: [number, number, number] | null;
+  onJoined: (at: [number, number, number]) => void;
   onDone: () => void;
 }) {
   const g = useRef<THREE.Group>(null);
   const glow = useRef<THREE.Sprite>(null);
   const t0 = useRef<number | null>(null);
+  const tEnd = useRef<number | null>(null);
   const done = useRef(false);
+  const waitRef = useRef(wait);
+  waitRef.current = wait;
+  const joinRef = useRef(joinTo);
+  joinRef.current = joinTo;
   const hover: [number, number, number] = [from[0] * 0.3 + to[0] * 0.2, 2.1, from[2] * 0.3 + to[2] * 0.2 + 0.3];
   useFrame((state) => {
     const grp = g.current;
@@ -694,21 +708,27 @@ function DiscardThrow({
       tilt = 0.95 * k;
       sc = 1 + 0.75 * k;
       glowOn = k;
-    } else if (el < THROW_RISE + THROW_HOLD) {
+    } else if (tEnd.current == null && (waitRef.current || el < THROW_RISE + THROW_HOLD)) {
+      // Hovering: it stays here, glowing, for as long as you are deciding.
       const h = el - THROW_RISE;
       pos = [hover[0], hover[1] + Math.sin(h * 5) * 0.06, hover[2]];
       tilt = 0.95;
       sc = 1.75;
       glowOn = 0.75 + 0.25 * Math.sin(h * 9);
     } else {
-      const u = (el - THROW_RISE - THROW_HOLD) / THROW_FALL;
+      if (tEnd.current == null) tEnd.current = el;
+      const goal = joinRef.current;
+      const u = (el - tEnd.current) / (goal ? JOIN_FLY : THROW_FALL);
       const k = u * u * (3 - 2 * u);
-      pos = [hover[0] + (to[0] - hover[0]) * k, hover[1] + (to[1] - hover[1]) * k, hover[2] + (to[2] - hover[2]) * k];
+      const dest = goal ?? to;
+      const arc = goal ? Math.sin(Math.min(1, u) * Math.PI) * 0.9 : 0;
+      pos = [hover[0] + (dest[0] - hover[0]) * k, hover[1] + (dest[1] - hover[1]) * k + arc, hover[2] + (dest[2] - hover[2]) * k];
       tilt = 0.95 * (1 - k);
-      sc = 1.75 - 0.75 * k;
-      glowOn = 1 - k;
+      sc = goal ? 1.75 - 0.75 * k : 1.75 - 0.75 * k;
+      glowOn = goal ? 1 : 1 - k;
       if (u >= 1) {
         done.current = true;
+        if (goal) onJoined(goal);
         onDone();
       }
     }
@@ -726,6 +746,61 @@ function DiscardThrow({
       <sprite ref={glow} position={[0, 0.3, 0]}>
         <spriteMaterial map={glowTex()} color="#ffe28a" blending={THREE.AdditiveBlending} transparent depthWrite={false} depthTest={false} />
       </sprite>
+    </group>
+  );
+}
+
+/** A gold celebration where a claimed tile joins its set: sparks fly out, rise, and fade. */
+function JoinCelebration({ at, onDone }: { at: [number, number, number]; onDone: () => void }) {
+  const N = 22;
+  const parts = useMemo(
+    () =>
+      Array.from({ length: N }, (_, i) => {
+        const a = (i / N) * Math.PI * 2 + Math.random() * 0.4;
+        const sp = 1.2 + Math.random() * 1.6;
+        return { vx: Math.cos(a) * sp, vz: Math.sin(a) * sp * 0.7, vy: 1.6 + Math.random() * 1.8, size: 0.25 + Math.random() * 0.3, hue: i % 3 };
+      }),
+    [],
+  );
+  const refs = useRef<(THREE.Sprite | null)[]>([]);
+  const ring = useRef<THREE.Mesh>(null);
+  const t0 = useRef<number | null>(null);
+  const done = useRef(false);
+  useFrame((state) => {
+    if (done.current) return;
+    if (t0.current == null) t0.current = state.clock.elapsedTime;
+    const t = state.clock.elapsedTime - t0.current;
+    const life = 1.3;
+    parts.forEach((p, i) => {
+      const sp = refs.current[i];
+      if (!sp) return;
+      sp.position.set(p.vx * t * 0.6, p.vy * t - 2.4 * t * t, p.vz * t * 0.6);
+      const f = Math.max(0, 1 - t / life);
+      sp.scale.setScalar(p.size * (0.6 + f));
+      (sp.material as THREE.SpriteMaterial).opacity = f;
+    });
+    if (ring.current) {
+      const r = 0.3 + t * 2.2;
+      ring.current.scale.set(r, r, r);
+      (ring.current.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.9 - t / 0.9);
+    }
+    if (t > life) {
+      done.current = true;
+      onDone();
+    }
+  });
+  const colors = ["#ffe28a", "#fff6c9", "#ff9fd0"];
+  return (
+    <group position={at}>
+      <mesh ref={ring} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[0.85, 1, 40]} />
+        <meshBasicMaterial color="#ffd36a" transparent opacity={0.9} depthWrite={false} blending={THREE.AdditiveBlending} />
+      </mesh>
+      {parts.map((p, i) => (
+        <sprite key={i} ref={(el) => void (refs.current[i] = el)}>
+          <spriteMaterial map={glowTex()} color={colors[p.hue]} blending={THREE.AdditiveBlending} transparent depthWrite={false} depthTest={false} />
+        </sprite>
+      ))}
     </group>
   );
 }
@@ -881,6 +956,17 @@ export function Table3D({
   const you = seatOf.south;
   const yours = view.players[you];
 
+  // Where tile ti of meld mi sits: sets are laid side by side in front of the rack, nearer the centre.
+  const meldSlot = (where: "south" | "north" | "west" | "east", mi: number, ti: number, len: number, nm: number): [number, number, number] => {
+    const pos = SEAT_POS[where];
+    const rot = SEAT_ROT[where];
+    const toC = new THREE.Vector3(-pos[0], 0, -pos[2]).normalize();
+    const base: [number, number, number] = [pos[0] + toC.x * 1.05, 0, pos[2] + toC.z * 1.05];
+    const start = -((len - 1) * TILE_W) / 2 + (mi - (nm - 1) / 2) * (3.6 * TILE_W);
+    const al = rackOffset(rot, start + ti * TILE_W);
+    return [base[0] + al[0], TILE_Y, base[2] + al[2]];
+  };
+
   // One set of tiles per seat: hidden tiles (or your hand), then melds closer to the centre.
   // Tiles run along the seat's rack; rackOffset turns a distance along the rack into world space.
   const seatTiles = (where: "south" | "north" | "west" | "east") => {
@@ -933,16 +1019,15 @@ export function Table3D({
           <Tile3D key={`lf-${t.id}`} kind={t.kind} faceUp position={laidSlot(where, i)} rotation={standYawFor(where)} />
         ))}
         {p.melds.map((m, mi) => {
-          const meldLen = m.tiles.length;
-          const meldStart = -((meldLen - 1) * TILE_W) / 2;
           return m.tiles.map((t, ti) => {
-            const along = rackOffset(rot, meldStart + ti * TILE_W + mi * 0);
+            if (throwing && throwing.id === t.id) return null; // still flying in
+            const slot = meldSlot(where, mi, ti, m.tiles.length, p.melds.length);
             return (
               <Tile3D
                 key={`${t.id}-${mi}`}
                 kind={t.kind}
                 faceUp={!m.concealed}
-                position={[meldBase[0] + along[0], TILE_Y, meldBase[2] + along[2]]}
+                position={slot}
                 rotation={rot}
               />
             );
@@ -973,6 +1058,22 @@ export function Table3D({
     setThrowing({ id: newest.tile.id, kind: newest.tile.kind, from: [sp[0], TILE_Y, sp[2]], to: discardSlot(n - 1) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view.discards.length, view.round]);
+
+  // While you may still claim the discard it stays in the air. When someone claims it, it flies to their new set; otherwise it lands on the pile.
+  const [celebrate, setCelebrate] = useState<{ at: [number, number, number]; key: number } | null>(null);
+  const waitForYou =
+    !!throwing && view.phase.t === "claims" && view.phase.tile.id === throwing.id && view.phase.humanSeats.includes(view.you);
+  const joinTo: [number, number, number] | null = (() => {
+    if (!throwing || waitForYou) return null;
+    for (const w of ["south", "north", "west", "east"] as const) {
+      const pl = view.players[seatOf[w]];
+      for (let mi = 0; mi < pl.melds.length; mi++) {
+        const ti = pl.melds[mi].tiles.findIndex((t) => t.id === throwing.id);
+        if (ti >= 0) return meldSlot(w, mi, ti, pl.melds[mi].tiles.length, pl.melds.length);
+      }
+    }
+    return null;
+  })();
 
   // Discards on the felt, in rows of nine.
   const discards = view.discards.map((d, i) => {
@@ -1144,7 +1245,19 @@ export function Table3D({
               onDone={() => onDrawFlyDone?.()}
             />
           ) : null}
-          {throwing ? <DiscardThrow key={`dt-${throwing.id}`} kind={throwing.kind} from={throwing.from} to={throwing.to} onDone={() => setThrowing(null)} /> : null}
+          {throwing ? (
+            <DiscardThrow
+              key={`dt-${throwing.id}`}
+              kind={throwing.kind}
+              from={throwing.from}
+              to={throwing.to}
+              wait={waitForYou}
+              joinTo={joinTo}
+              onJoined={(at) => setCelebrate({ at, key: Date.now() })}
+              onDone={() => setThrowing(null)}
+            />
+          ) : null}
+          {celebrate ? <JoinCelebration key={celebrate.key} at={celebrate.at} onDone={() => setCelebrate(null)} /> : null}
           {showTiles && wallNodes}
           {showTiles && !counting && breakAt ? <BreakMarker key={`bk-${view.round}`} pos={breakAt.pos} dir={breakAt.dir} /> : null}
         </group>

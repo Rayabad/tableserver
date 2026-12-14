@@ -85,11 +85,9 @@ export const useMahjong = create<MahjongStore>((set, get) => ({
     const { match } = get();
     if (!match) return;
     const phase = match.phase;
-    if (phase.t === "claims" && now >= phase.deadline) {
-      for (const seat of phase.humanSeats) get().dispatch({ type: "pass", seat });
-      return;
-    }
-    if (phase.t === "draw" && now >= phase.thinkUntil) {
+    // No timers for people: a claim waits for your Pass or call, and you draw (Bunot) when you press it.
+    // Only the house players move on their own.
+    if (phase.t === "draw" && match.players[phase.seat].kind === "ai" && now >= phase.thinkUntil) {
       get().dispatch({ type: "draw", seat: phase.seat });
       return;
     }

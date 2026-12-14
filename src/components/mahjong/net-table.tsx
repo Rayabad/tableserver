@@ -156,9 +156,8 @@ export function NetTable({
       const cur = matchRef.current;
       if (cur && !animating.current) {
         const phase = cur.phase;
-        if (phase.t === "claims" && now >= phase.deadline && phase.humanSeats[0] != null) {
-          applyHost({ type: "pass", seat: phase.humanSeats[0] });
-        } else if (phase.t === "draw" && now >= phase.thinkUntil) {
+        // No timers for people: claims wait for Pass or a call, and each player draws (Bunot) when they press it.
+        if (phase.t === "draw" && cur.players[phase.seat].kind === "ai" && now >= phase.thinkUntil) {
           applyHost({ type: "draw", seat: phase.seat });
         } else if (
           phase.t === "discard" &&
