@@ -269,7 +269,8 @@ export function breakPoint(view: ClientView, seatOf: Record<Where, Seat>): { pos
 
 // ---- Flowers: after the deal, each player in turn lays their flowers flat at their left and
 // summons a replacement from the flower wall (the end of the bonus wall, always marked). ----
-export const FLOWER_STEP = 1.7; // seconds per flower
+export const FLOWER_STEP = 0.12; // seconds between one player's flowers, laid almost together
+const FLOWER_SEAT_OFFSET = 0.18; // seconds between seats
 const FLOWER_SEAT_PAUSE = 0.35; // seconds for a seat with nothing to lay
 
 /** Flat slot at a player's left, in front of the rack, for the n-th laid flower. */
@@ -309,23 +310,24 @@ function flowerSteps(view: ClientView, seatOf: Record<Where, Seat>): { steps: Fl
   for (const w of CCW) whereOfSeat[seatOf[w] as number] = w;
   const steps: FlowerStep[] = [];
   const seats: { where: Where; at: number }[] = [];
-  let cursor = 0.4;
+  // Real play: everyone lays all their flowers at once and the replacements come in a single
+  // pass. Seats and flowers are only offset by a hair so the chimes ring as a quick run, not a pile-up.
   let n = 0;
+  let last = 0;
   for (let k = 0; k < 4; k++) {
     const where = whereOfSeat[dealSeatAt(view.dealer as number, k)];
     const f = view.players[seatOf[where]].flowers.length;
-    if (!f) {
-      cursor += FLOWER_SEAT_PAUSE;
-      continue;
-    }
-    seats.push({ where, at: cursor });
+    if (!f) continue;
+    const base = 0.4 + k * FLOWER_SEAT_OFFSET;
+    seats.push({ where, at: base });
     for (let j = 0; j < f; j++) {
-      steps.push({ where, seatIdx: k, j, at: cursor, n });
-      cursor += FLOWER_STEP;
+      const at = base + j * FLOWER_STEP;
+      steps.push({ where, seatIdx: k, j, at, n });
+      last = Math.max(last, at);
       n++;
     }
   }
-  return { steps, total: cursor + 0.8, seats };
+  return { steps, total: last + 2.5, seats };
 }
 
 function flowerTimes(view: ClientView, seatOf: Record<Where, Seat>) {

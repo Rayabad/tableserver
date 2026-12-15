@@ -204,7 +204,7 @@ export function MahjongTable({
   // Dice roll once at the start of each round: when the table shows a fresh deal
   // (no discards yet). Joining a game mid-round does not roll.
   // On the 3D table the wall rises first, then the dice roll, then the hands show.
-  const [stage, setStage] = useState<"ready" | "choosing" | "rising" | "rolling" | "counting" | "dealing" | "flowers">("ready");
+  const [stage, setStage] = useState<"ready" | "choosing" | "rising" | "rolling" | "counting" | "dealing" | "flowers" | "joker">("ready");
   const rolling = stage === "rolling";
   // Hover magnifier: an enlarged copy of a discard or a laid tile follows the pointer.
   const [magnify, setMagnify] = useState<{ kind: string; x: number; y: number } | null>(null);
@@ -219,6 +219,16 @@ export function MahjongTable({
       setStage(view.round === 1 && view.manoDraw ? "choosing" : mode3d ? "rising" : "rolling");
     }
   }, [view.round, view.seed, view.phase.t, view.discards.length, mode3d]);
+  // Joker table: once the deal and flowers are over, the mano rolls the dice to find the wild tile.
+  const [jokerShown, setJokerShown] = useState<string | null>(null);
+  const dealSeen = useRef<string | null>(null);
+  const roundKey = `${view.round}-${view.seed}`;
+  useEffect(() => {
+    if (stage !== "ready" && stage !== "joker") dealSeen.current = roundKey;
+    if (stage === "ready" && view.jokerMode && view.jokerDice && dealSeen.current === roundKey && jokerShown !== roundKey) {
+      setStage("joker");
+    }
+  }, [stage, view.jokerMode, view.jokerDice, roundKey, jokerShown]);
   useEffect(() => {
     if (stage !== "rising") return;
     const id = window.setTimeout(() => setStage("rolling"), RISE_TOTAL_MS);
@@ -576,7 +586,7 @@ export function MahjongTable({
             ) : null}
           </div>
         ) : null}
-        {view.jokerMode && view.joker ? (
+        {view.jokerMode && view.joker && jokerShown === roundKey ? (
           <div className="joker-badge" title="Joker: this tile can stand for any tile that completes your hand">
             <span>Joker</span>
             <MahjongTile tile={{ id: "joker-badge", kind: view.joker } as Tile} size="tiny" />
@@ -610,6 +620,22 @@ export function MahjongTable({
             players={view.players}
             onDone={() => setStage(mode3d ? "rising" : "rolling")}
           />
+        ) : null}
+        {stage === "joker" && view.jokerDice ? (
+          <>
+            <p className="joker-caption">{view.players[view.dealer]?.name ?? "The mano"} rolls for the Joker…</p>
+            <DiceRoll
+              key={`joker-${roundKey}`}
+              seed={view.seed + 7919}
+              round={view.round}
+              values={view.jokerDice}
+              onDone={() => {
+                sparkleAtElement(document.querySelector(".dice-tray"), { count: 40, spread: 140, size: 22 });
+                setJokerShown(roundKey);
+                setStage("ready");
+              }}
+            />
+          </>
         ) : null}
         {rolling ? (
           <DiceRoll

@@ -137,17 +137,23 @@ function replaceFlowersFor(state: MatchState, seat: Seat) {
   p.hand = sortHand(p.hand);
 }
 
+/**
+ * The deal, as in real play: every player lays down all the flowers they were dealt at once and
+ * takes the same number of replacements from the flower wall, one time. A replacement that is
+ * itself a flower stays in the hand and waits for that player's next turn.
+ */
 function replaceAllFlowers(state: MatchState) {
-  for (let i = 0; i < 8; i++) {
-    let any = false;
-    for (let s = 0; s < 4; s++) {
-      const p = state.players[s as Seat];
-      if (p.hand.some((t) => isBonus(t.kind))) {
-        any = true;
-        replaceFlowersFor(state, s as Seat);
-      }
+  for (let s = 0; s < 4; s++) {
+    const p = state.players[s as Seat];
+    const bonus = p.hand.filter((t) => isBonus(t.kind));
+    if (!bonus.length) continue;
+    p.hand = p.hand.filter((t) => !isBonus(t.kind));
+    p.flowers.push(...bonus);
+    for (let i = 0; i < bonus.length; i++) {
+      const repl = drawFrom(state, true);
+      if (repl) p.hand.push(repl);
     }
-    if (!any) break;
+    p.hand = sortHand(p.hand);
   }
 }
 
@@ -326,11 +332,8 @@ function dealWall(state: MatchState, now: number, given?: WallPlan): MatchState 
   state.roll = { dice: plan.dice, wallSeat: dealt.breakInfo.wallSeat, reversed: dealt.breakInfo.reversed };
   state.wall = dealt.wall;
   state.discards = [];
-  if (state.jokerMode) {
-    // One suited kind is wild this round, chosen from the seed so every device agrees.
-    const r = mulberry32((state.seed ^ (state.round * 0x45d9f3b)) >>> 0);
-    state.joker = suitedKind(SUITS[Math.floor(r() * 3)], 1 + Math.floor(r() * 9));
-  } else state.joker = null;
+  state.joker = null;
+  state.jokerDice = null;
   for (const p of state.players) {
     p.hand = [];
     p.flowers = [];
@@ -344,6 +347,28 @@ function dealWall(state: MatchState, now: number, given?: WallPlan): MatchState 
   );
   replaceAllFlowers(state);
   for (const p of state.players) p.hand = sortHand(p.hand);
+
+  if (state.jokerMode) {
+    // After the deal and the flowers, the mano rolls two dice and counts into the flower wall;
+    // the first suited tile from there is turned up and its kind is the joker. The roll is seeded
+    // so every device agrees.
+    const r = mulberry32((state.seed ^ (state.round * 0x45d9f3b)) >>> 0);
+    const dice: [number, number] = [1 + Math.floor(r() * 6), 1 + Math.floor(r() * 6)];
+    const n = state.dead.length;
+    let kind: Kind | null = null;
+    for (let i = 0; i < n && n > 0; i++) {
+      const t = state.dead[(dice[0] + dice[1] - 1 + i) % n];
+      if (isSuited(t.kind)) {
+        kind = t.kind;
+        break;
+      }
+    }
+    state.jokerDice = dice;
+    state.joker = kind ?? suitedKind(SUITS[dice[0] % 3], dice[1] + 2);
+  }
+
+  // The mano's turn starts now, so any flower held from the deal is laid and replaced right away.
+  replaceFlowersFor(state, state.dealer);
 
   const dealer = state.players[state.dealer];
   if (isWinningHand(dealer.hand, dealer.melds, state.joker ?? null)) {
@@ -453,6 +478,11 @@ export function reduce(state: MatchState, action: ClientAction, now: number): Ma
   if (action.type === "draw") {
     if (phase.t !== "draw" || phase.seat !== action.seat) return state;
     const p = next.players[action.seat];
+    // A flower that came as a replacement in the deal is laid now, on this player's turn.
+    if (!phase.replacement && p.hand.some((t) => isBonus(t.kind))) {
+      pushLog(next, `${p.name} lays down the flower held from the deal.`);
+      replaceFlowersFor(next, action.seat);
+    }
     const tile = drawFrom(next, !!phase.replacement);
     if (!tile) return goDraw(next, action.seat, now, !!phase.replacement);
     if (isBonus(tile.kind)) {
@@ -618,6 +648,7 @@ export function selectView(state: MatchState, you: Seat): ClientView {
         (state.phase.t === "discard" && state.phase.seat !== you)) &&
       winningTiles(p.hand, p.melds, state.joker ?? null).length > 0,
     joker: state.joker ?? null,
+    jokerDice: state.jokerDice ?? null,
     jokerMode: !!state.jokerMode,
   };
 }

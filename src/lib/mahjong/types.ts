@@ -92,6 +92,8 @@ export interface MatchState {
   /** Joker table: one suited tile kind is wild each round (it can stand for any tile that completes the hand). */
   jokerMode?: boolean;
   joker?: Kind | null;
+  /** The mano's roll that found the joker: counted into the flower wall to the first suited tile. */
+  jokerDice?: [number, number] | null;
 }
 
 /** Each pass is the seats still in the roll-off with their dice; the last pass has one winner. */
@@ -144,6 +146,7 @@ export interface ClientView {
   waiting: boolean;
   /** The wild tile kind this round, or null when the table has no joker. */
   joker: Kind | null;
+  jokerDice: [number, number] | null;
   jokerMode: boolean;
 }
 
