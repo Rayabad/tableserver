@@ -165,6 +165,12 @@ export function drawTileFace3D(ctx: CanvasRenderingContext2D, kind: string): boo
     const color = rank === 1 || rank === 5 || rank === 9 ? RED : INK;
     glyph(ctx, NUM[rank] ?? String(rank), 256, 250, rank === 5 ? 170 : 200, color);
     glyph(ctx, "萬", 256, 575, 170, RED);
+    // A plain 1-9 in the corner, so the Chinese numeral is easy to read for anyone who doesn't know it.
+    ctx.fillStyle = color;
+    ctx.font = "900 110px ui-sans-serif, system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText(String(rank), 58, 150);
   } else if (suit === "dots") {
     const pts = DOTS[rank] ?? [];
     // Bigger dots, weighted to match the wan characters and winds at camera distance.

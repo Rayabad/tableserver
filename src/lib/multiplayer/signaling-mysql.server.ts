@@ -62,10 +62,13 @@ async function ensureSchema(): Promise<void> {
           peer VARCHAR(64) NOT NULL,
           name VARCHAR(64) NOT NULL DEFAULT '',
           last_seen BIGINT NOT NULL,
+          open_table TINYINT NOT NULL DEFAULT 0,
           PRIMARY KEY (room, peer),
           KEY rtc_peers_seen (last_seen)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
       `);
+      // Tables made before the lobby list existed lack this column.
+      await db.query("ALTER TABLE rtc_peers ADD COLUMN IF NOT EXISTS open_table TINYINT NOT NULL DEFAULT 0");
       await db.query(`
         CREATE TABLE IF NOT EXISTS rtc_signals (
           id BIGINT NOT NULL AUTO_INCREMENT,
@@ -119,9 +122,9 @@ async function handleGet(url: URL): Promise<Response> {
   await db.query("DELETE FROM rtc_peers WHERE last_seen < ?", [now - PEER_TTL_MS]);
   await db.query("DELETE FROM rtc_signals WHERE at_ms < ?", [now - SIGNAL_TTL_MS]);
   await db.query(
-    `INSERT INTO rtc_peers (room, peer, name, last_seen) VALUES (?, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE name = VALUES(name), last_seen = VALUES(last_seen)`,
-    [room, peer, name, now],
+    `INSERT INTO rtc_peers (room, peer, name, last_seen, open_table) VALUES (?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE name = VALUES(name), last_seen = VALUES(last_seen), open_table = VALUES(open_table)`,
+    [room, peer, name, now, url.searchParams.get("open") === "1" ? 1 : 0],
   );
 
   const [peerRows] = await db.query<mysql.RowDataPacket[]>(
@@ -185,4 +188,14 @@ export async function handleSignalingMysql(request: Request): Promise<Response> 
 
 export function mysqlConfigured(): boolean {
   return Boolean(process.env.MYSQL_HOST && process.env.MYSQL_DATABASE && process.env.MYSQL_USER);
+}
+
+export async function listOpenRoomsMysql(): Promise<{ room: string; players: number }[]> {
+  await ensureSchema();
+  const [rows] = await getPool().query<mysql.RowDataPacket[]>(
+    `SELECT room, COUNT(*) AS players, MAX(open_table) AS is_open FROM rtc_peers
+     WHERE last_seen > ? GROUP BY room HAVING is_open = 1 AND players < 4 LIMIT 50`,
+    [Date.now() - PEER_TTL_MS],
+  );
+  return rows.map((r) => ({ room: String(r.room), players: Number(r.players) }));
 }

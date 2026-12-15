@@ -10,12 +10,24 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ApiAccountRouteImport } from './routes/api/account'
+import { Route as ApiRoomsRouteImport } from './routes/api/rooms'
 import { Route as ApiRtcRouteImport } from './routes/api/rtc'
 import { Route as ApiWallRouteImport } from './routes/api/wall'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAccountRoute = ApiAccountRouteImport.update({
+  id: '/api/account',
+  path: '/api/account',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiRoomsRoute = ApiRoomsRouteImport.update({
+  id: '/api/rooms',
+  path: '/api/rooms',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiRtcRoute = ApiRtcRouteImport.update({
@@ -31,30 +43,39 @@ const ApiWallRoute = ApiWallRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/api/account': typeof ApiAccountRoute
+  '/api/rooms': typeof ApiRoomsRoute
   '/api/rtc': typeof ApiRtcRoute
   '/api/wall': typeof ApiWallRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/api/account': typeof ApiAccountRoute
+  '/api/rooms': typeof ApiRoomsRoute
   '/api/rtc': typeof ApiRtcRoute
   '/api/wall': typeof ApiWallRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/api/account': typeof ApiAccountRoute
+  '/api/rooms': typeof ApiRoomsRoute
   '/api/rtc': typeof ApiRtcRoute
   '/api/wall': typeof ApiWallRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/api/rtc' | '/api/wall'
+  fullPaths: '/' | '/api/account' | '/api/rooms' | '/api/rtc' | '/api/wall'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/api/rtc' | '/api/wall'
-  id: '__root__' | '/' | '/api/rtc' | '/api/wall'
+  to: '/' | '/api/account' | '/api/rooms' | '/api/rtc' | '/api/wall'
+  id:
+    '__root__' | '/' | '/api/account' | '/api/rooms' | '/api/rtc' | '/api/wall'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ApiAccountRoute: typeof ApiAccountRoute
+  ApiRoomsRoute: typeof ApiRoomsRoute
   ApiRtcRoute: typeof ApiRtcRoute
   ApiWallRoute: typeof ApiWallRoute
 }
@@ -66,6 +87,20 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/account': {
+      id: '/api/account'
+      path: '/api/account'
+      fullPath: '/api/account'
+      preLoaderRoute: typeof ApiAccountRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/rooms': {
+      id: '/api/rooms'
+      path: '/api/rooms'
+      fullPath: '/api/rooms'
+      preLoaderRoute: typeof ApiRoomsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/rtc': {
@@ -87,6 +122,8 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ApiAccountRoute: ApiAccountRoute,
+  ApiRoomsRoute: ApiRoomsRoute,
   ApiRtcRoute: ApiRtcRoute,
   ApiWallRoute: ApiWallRoute,
 }

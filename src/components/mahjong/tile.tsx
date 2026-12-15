@@ -484,7 +484,9 @@ export function MahjongTile({
       title={title}
     >
       {faceUp && tile && atlasCss(tile.kind) ? (
-        <span className="block h-full w-full rounded-[10%]" style={atlasCss(tile.kind)!} aria-hidden />
+        <span className="tile-atlas block h-full w-full rounded-[10%]" style={atlasCss(tile.kind)!} aria-hidden>
+          {suitOf(tile.kind) === "cracks" ? <span className="tile-num">{rankOf(tile.kind)}</span> : null}
+        </span>
       ) : (
         <svg viewBox="0 0 70 100" className="h-full w-full" aria-hidden>
           {faceUp && tile ? <TileFace kind={tile.kind} /> : <TileBack />}

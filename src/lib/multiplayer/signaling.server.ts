@@ -6,7 +6,7 @@
  */
 import { z } from "zod";
 import type { PeerRow, RtcPollResponse, SignalRow } from "./p2p";
-import { handleSignalingMysql, mysqlConfigured } from "./signaling-mysql.server";
+import { handleSignalingMysql, listOpenRoomsMysql, mysqlConfigured } from "./signaling-mysql.server";
 
 const ID = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
 const signalSchema = z.object({
@@ -27,7 +27,7 @@ const SIGNAL_TTL_MS = 60_000;
 const MAX_PEERS_PER_ROOM = 32;
 const MAX_SIGNALS_PER_POLL = 200;
 
-type Peer = { name: string; lastSeen: number };
+type Peer = { name: string; lastSeen: number; open: boolean };
 type Signal = { id: number; from: string; kind: SignalRow["kind"]; payload: unknown; at: number };
 
 const peers = new Map<string, Map<string, Peer>>(); // room -> peerId -> peer
@@ -87,7 +87,7 @@ function handleGet(url: URL): Response {
     byPeer = new Map();
     peers.set(room, byPeer);
   }
-  byPeer.set(peer, { name, lastSeen: now });
+  byPeer.set(peer, { name, lastSeen: now, open: url.searchParams.get("open") === "1" });
 
   const queued = inbox.get(`${room}|${peer}`) ?? [];
   const signals = queued
@@ -126,6 +126,18 @@ async function handlePost(request: Request): Promise<Response> {
     peers.get(msg.room)?.delete(msg.peer);
   }
   return json({ ok: true });
+}
+
+/** Tables that are open and waiting for players (a host who has not dealt yet, fewer than four people). */
+export async function listOpenRooms(): Promise<{ room: string; players: number }[]> {
+  if (mysqlConfigured()) return listOpenRoomsMysql();
+  prune(Date.now());
+  const out: { room: string; players: number }[] = [];
+  for (const [room, byPeer] of peers) {
+    const open = [...byPeer.values()].some((p) => p.open);
+    if (open && byPeer.size < 4) out.push({ room, players: byPeer.size });
+  }
+  return out;
 }
 
 export async function handleSignaling(request: Request): Promise<Response> {

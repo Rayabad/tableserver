@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { sparkleAtElement } from "@/lib/mahjong/sparkle";
 import { Button } from "@/components/ui/button";
 import { MahjongTile } from "@/components/mahjong/tile";
 import type { Tile } from "@/lib/mahjong/types";
 import { ArrowRight } from "lucide-react";
+import { fetchRooms, type OpenTable } from "@/lib/multiplayer/rooms-client";
 
 const SAMPLE: Tile[] = [
   { id: "s1", kind: "dots-1" },
@@ -46,6 +47,18 @@ export function Lobby({
 }) {
   const [code, setCode] = useState("");
   const [joinOpen, setJoinOpen] = useState(false);
+  const [tables, setTables] = useState<OpenTable[]>([]);
+  // Tables waiting for players, refreshed while the lobby is open.
+  useEffect(() => {
+    let alive = true;
+    const load = () => fetchRooms().then((t) => alive && setTables(t)).catch(() => {});
+    void load();
+    const id = window.setInterval(load, 5000);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, []);
 
   return (
     <div className="lobby">
@@ -90,7 +103,26 @@ export function Lobby({
           </Button>
         </div>
 
+        {tables.length ? (
+          <ul className="open-tables" aria-label="Tables waiting for players">
+            {tables.map((t) => (
+              <li key={t.code}>
+                <span className="open-table-name">{t.name}</span>
+                <span className="open-table-count">
+                  {t.players} {t.players === 1 ? "player" : "players"} waiting
+                </span>
+                <Button size="sm" onClick={() => onJoin(t.code)}>
+                  Join
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
         <div className="join-row">
+          <button type="button" className="text-link" onClick={onOpen}>
+            Open a table for friends
+          </button>
           {joinOpen ? (
             <form
               className="join-form"

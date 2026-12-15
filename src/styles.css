@@ -1255,3 +1255,19 @@
 .ledger tbody { display: block; max-height: 130px; overflow: auto; }
 .ledger thead, .ledger tbody tr, .ledger tfoot { display: table; width: 100%; table-layout: fixed; }
 .ledger tfoot td { border-top: 1px solid rgba(255,255,255,.2); font-weight: 700; }
+.signin-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: rgba(5, 10, 8, .75); padding: 16px; }
+.signin-card { width: min(380px, 100%); display: flex; flex-direction: column; gap: 10px; padding: 20px; border-radius: 16px; background: #14261d; border: 1px solid rgba(255, 210, 120, .6); color: #f2ecd8; box-shadow: 0 12px 40px rgba(0,0,0,.6); }
+.signin-card h2 { margin: 0; font-size: 1.25rem; color: #ffe9b0; }
+.signin-note { margin: 0; font-size: .85rem; opacity: .85; }
+.signin-card label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; }
+.signin-card input { padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,.25); background: #0c1812; color: inherit; font-size: 1rem; }
+.signin-error { margin: 0; color: #ff9a8a; font-size: .85rem; }
+.signin-actions { display: flex; gap: 8px; }
+.signin-switch { background: none; border: 0; color: #ffd98a; text-decoration: underline; cursor: pointer; font-size: .85rem; align-self: flex-start; padding: 0; }
+.open-tables { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.open-tables li { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 12px; background: rgba(255, 226, 150, .08); border: 1px solid rgba(255, 210, 120, .4); }
+.open-table-name { font-weight: 700; color: #ffe9b0; flex: 1; }
+.open-table-count { font-size: .85rem; opacity: .85; white-space: nowrap; }
+/* A plain 1-9 in the corner of the character (wan) tiles, for anyone who can't read the Chinese numeral. */
+.tile-atlas { position: relative; container-type: inline-size; }
+.tile-num { position: absolute; left: 8%; top: 2%; font: 800 25cqw/1 ui-sans-serif, system-ui, sans-serif; color: #1a1612; pointer-events: none; }

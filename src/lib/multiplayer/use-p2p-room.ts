@@ -8,6 +8,7 @@ import { P2PRoom, type PeerInfo } from "./p2p";
 export interface UseP2PRoomOptions {
   room?: string;
   name?: string;
+  isOpen?: () => boolean;
 }
 
 export interface P2PRoomHandle {
@@ -34,6 +35,8 @@ export function useP2PRoom(options: UseP2PRoomOptions = {}): P2PRoomHandle {
   const [peers, setPeers] = useState<PeerInfo[]>([]);
   const [joined, setJoined] = useState(false);
   const roomRef = useRef<P2PRoom | null>(null);
+  const isOpenRef = useRef(options.isOpen);
+  isOpenRef.current = options.isOpen;
   const listeners = useRef(
     new Set<(from: string, data: unknown, channel: "state" | "reliable") => void>(),
   );
@@ -43,6 +46,7 @@ export function useP2PRoom(options: UseP2PRoomOptions = {}): P2PRoomHandle {
       room,
       selfId,
       name,
+      isOpen: () => isOpenRef.current?.() ?? false,
       onPeersChanged: setPeers,
       onMessage: (from, data, channel) => {
         for (const fn of listeners.current) fn(from, data, channel);

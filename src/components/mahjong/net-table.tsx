@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { streetFromCode } from "@/lib/multiplayer/streets";
 import { MahjongTable } from "@/components/mahjong/table";
 import { Button } from "@/components/ui/button";
 import { pickAiAction } from "@/lib/mahjong/ai";
@@ -37,13 +38,16 @@ export function NetTable({
   onLeave: () => void;
   onHelp: () => void;
 }) {
-  const p2p = useP2PRoom({ room: `mesa-${code}`, name });
+  // The host's table is listed in the lobby until the first deal.
+  const openRef = useRef<() => boolean>(() => false);
+  const p2p = useP2PRoom({ room: `mesa-${code}`, name, isOpen: () => openRef.current() });
   const [match, setMatch] = useState<MatchState | null>(null);
   const [view, setView] = useState<ClientView | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [roster, setRoster] = useState<{ id: string; name: string; seat: Seat }[]>([]);
   const matchRef = useRef<MatchState | null>(null);
+  openRef.current = () => role === "host" && !matchRef.current;
   // Secret only the host holds; the server gives the stored wall to whoever shows it.
   const wallKey = useRef(
     typeof crypto !== "undefined" && crypto.randomUUID
@@ -222,11 +226,11 @@ export function NetTable({
   if (!view) {
     return (
       <div className="wait-room">
-        <p className="lobby-kicker">Table {code}</p>
+        <p className="lobby-kicker">Table {streetFromCode(code) ?? code}</p>
         <h1 className="lobby-title">Four chairs</h1>
         <p className="lobby-lede">
           {role === "host"
-            ? "Share the code. Empty chairs become house players when you deal."
+            ? "Your table is listed in the lobby, and friends can join with the code. Empty chairs become house players when you deal."
             : p2p.joined
               ? "Waiting for the host to deal."
               : "Finding the table…"}

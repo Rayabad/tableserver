@@ -1,4 +1,8 @@
 import { useEffect, useState } from "react";
+import { pickFreeStreet, streetCode } from "@/lib/multiplayer/streets";
+import { fetchRooms } from "@/lib/multiplayer/rooms-client";
+import { SignInDialog } from "@/components/mahjong/sign-in-dialog";
+import { fetchMe, type Me } from "@/lib/account/client";
 import { HowToPlay } from "@/components/mahjong/how-to-play";
 import { Lobby } from "@/components/mahjong/lobby";
 import { NetTable } from "@/components/mahjong/net-table";
@@ -23,6 +27,21 @@ export function GameApp() {
   const [help, setHelp] = useState(false);
   const [muted, setMutedState] = useState(false);
   const [net, setNet] = useState<Net>(null);
+  const [me, setMe] = useState<Me | null>(null);
+  const [signIn, setSignIn] = useState<null | (() => void | Promise<void>)>(null);
+
+  useEffect(() => {
+    void fetchMe().then((account) => {
+      setMe(account);
+      if (account) useMahjong.getState().setName(account.name);
+    });
+  }, []);
+
+  /** Online rooms need an account: run `go` now if signed in, otherwise after the sign-in dialog. */
+  const needSignIn = (go: () => void | Promise<void>) => {
+    if (me) void go();
+    else setSignIn(() => go);
+  };
 
   useEffect(() => {
     hydrateName();
@@ -87,15 +106,35 @@ export function GameApp() {
         onSit={(joker) => useMahjong.getState().sitVsHouse(joker)}
         onOpen={() => {
           unlockAudio();
-          setNet({ role: "host", code: makeCode() });
+          needSignIn(async () => {
+            let taken: string[] = [];
+            try {
+              taken = (await fetchRooms()).map((r) => r.code);
+            } catch {
+              /* a street is picked anyway */
+            }
+            setNet({ role: "host", code: streetCode(pickFreeStreet(taken)) });
+          });
         }}
         onJoin={(code) => {
           unlockAudio();
-          setNet({ role: "guest", code });
+          needSignIn(() => setNet({ role: "guest", code }));
         }}
         onHelp={() => setHelp(true)}
       />
       {help ? <HowToPlay onClose={() => setHelp(false)} /> : null}
+      {signIn ? (
+        <SignInDialog
+          onCancel={() => setSignIn(null)}
+          onDone={(account) => {
+            setMe(account);
+            useMahjong.getState().setName(account.name);
+            const go = signIn;
+            setSignIn(null);
+            void go();
+          }}
+        />
+      ) : null}
     </>
   );
 }
