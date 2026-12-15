@@ -237,24 +237,46 @@ export function NetTable({
         </p>
         <div className="code-pill">
           <span className="tabular-nums">{code}</span>
-          {role === "host" ? (
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="Copy table code"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(code);
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Copy table code"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(code);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1200);
+              } catch {
+                /* ignore */
+              }
+            }}
+          >
+            {copied ? <Check size={16} /> : <Copy size={16} />}
+          </button>
+        </div>
+        <div className="invite-row">
+          <Button
+            variant="outline"
+            onClick={async () => {
+              const link = `${window.location.origin}/?join=${encodeURIComponent(code)}`;
+              const text = `Join my Magic Mahjong table "${streetFromCode(code) ?? code}". Tap the link, or type the code ${code}: ${link}`;
+              try {
+                if (navigator.share) await navigator.share({ title: "Magic Mahjong", text });
+                else {
+                  await navigator.clipboard.writeText(text);
                   setCopied(true);
-                  setTimeout(() => setCopied(false), 1200);
-                } catch {
-                  /* ignore */
+                  setTimeout(() => setCopied(false), 1500);
                 }
-              }}
-            >
-              {copied ? <Check size={16} /> : <Copy size={16} />}
-            </button>
-          ) : null}
+              } catch {
+                /* the person closed the share sheet */
+              }
+            }}
+          >
+            Text this to a friend
+          </Button>
+          <a className="text-link" href={`sms:?&body=${encodeURIComponent(`Join my Magic Mahjong table. Code: ${code} ${typeof window !== "undefined" ? window.location.origin : ""}/?join=${encodeURIComponent(code)}`)}`}>
+            Open Messages
+          </a>
         </div>
         <ul className="chair-list">
           {seats.map((n, i) => (

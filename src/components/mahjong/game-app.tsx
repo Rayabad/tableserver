@@ -4,7 +4,7 @@ import { fetchRooms } from "@/lib/multiplayer/rooms-client";
 import { SignInDialog } from "@/components/mahjong/sign-in-dialog";
 import { fetchMe, type Me } from "@/lib/account/client";
 import { HowToPlay } from "@/components/mahjong/how-to-play";
-import { Lobby } from "@/components/mahjong/lobby";
+import { Lobby, cleanCode } from "@/components/mahjong/lobby";
 import { NetTable } from "@/components/mahjong/net-table";
 import { MahjongTable } from "@/components/mahjong/table";
 import { isMuted, setMuted, unlockAudio } from "@/lib/mahjong/audio";
@@ -34,6 +34,15 @@ export function GameApp() {
     void fetchMe().then((account) => {
       setMe(account);
       if (account) useMahjong.getState().setName(account.name);
+      // An invite link (…/?join=TANDANG-SORA) takes the friend straight to the table.
+      const invited = new URLSearchParams(window.location.search).get("join");
+      const code = invited ? cleanCode(invited) : "";
+      if (code.length >= 3) {
+        window.history.replaceState(null, "", window.location.pathname);
+        const go = () => setNet({ role: "guest", code });
+        if (account) go();
+        else setSignIn(() => go);
+      }
     });
   }, []);
 

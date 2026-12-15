@@ -1271,3 +1271,4 @@
 /* A plain 1-9 in the corner of the character (wan) tiles, for anyone who can't read the Chinese numeral. */
 .tile-atlas { position: relative; container-type: inline-size; }
 .tile-num { position: absolute; left: 8%; top: 2%; font: 800 25cqw/1 ui-sans-serif, system-ui, sans-serif; color: #1a1612; pointer-events: none; }
+.invite-row { display: flex; align-items: center; justify-content: center; gap: 16px; flex-wrap: wrap; margin: 12px 0 4px; }

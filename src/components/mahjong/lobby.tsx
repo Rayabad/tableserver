@@ -30,6 +30,14 @@ function MagicSky() {
   );
 }
 
+/** Friends type the code from a text: "tandang sora", "Tandang-Sora" and "TANDANG SORA" all mean TANDANG-SORA. */
+export const cleanCode = (raw: string) =>
+  raw
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+
 export function Lobby({
   name,
   onName,
@@ -128,20 +136,20 @@ export function Lobby({
               className="join-form"
               onSubmit={(e) => {
                 e.preventDefault();
-                const c = code.trim().toUpperCase();
+                const c = cleanCode(code);
                 if (c.length >= 3) onJoin(c);
               }}
             >
               <input
                 value={code}
                 onChange={(e) => setCode(e.target.value.toUpperCase())}
-                placeholder="TABLE CODE"
-                maxLength={8}
+                placeholder="TABLE CODE, e.g. TANDANG-SORA"
+                maxLength={24}
                 autoCapitalize="characters"
                 className="code-input"
                 aria-label="Table code"
               />
-              <Button type="submit" disabled={code.trim().length < 3}>
+              <Button type="submit" disabled={cleanCode(code).length < 3}>
                 Join
               </Button>
             </form>
