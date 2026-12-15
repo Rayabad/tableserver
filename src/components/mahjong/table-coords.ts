@@ -86,16 +86,16 @@ export type WallSide = "south" | "north" | "west" | "east";
 export const WALL_STACKS = 17;
 export const WALL_LEVELS = 2;
 export const WALL_STAGGER_DIR: 1 | -1 = 1; // 1 = all right, -1 = all left
-const WALL_EDGE: Record<WallSide, number> = { south: 3.0, north: -3.0, west: -4.9, east: 4.9 };
+// A true square: each side is 17 stacks centred on its edge, and the edges sit just far enough out
+// (half a side plus half a tile's depth) that every corner butts up to its neighbour without overlapping.
+const WALL_HALF = ((WALL_STACKS * TILE_W) / 2) + TILE_D / 2;
+const WALL_EDGE: Record<WallSide, number> = { south: WALL_HALF, north: -WALL_HALF, west: -WALL_HALF, east: WALL_HALF };
+export const WALL_SHIFT = 0;
+const WALL_RUN: Record<WallSide, number> = { north: 0, east: 0, south: 0, west: 0 };
 
-// Pinwheel: each side runs past one corner and stops short of the other, so the
-// corners interlock. North and east shift one tile forward, south and west back.
-export const WALL_SHIFT = TILE_W;
-const WALL_RUN: Record<WallSide, number> = { north: 1, east: 1, south: -1, west: -1 };
-
-// The whole wall is 8% smaller than its tiles' natural spacing and sits 0.9 back (-Z), so its near corners clear the hand.
-export const WALL_SCALE = 0.92;
-export const WALL_CENTRE_Z = -0.9;
+// The square is scaled down so all four sides fit between the racks, and sits a little back (-Z) of centre.
+export const WALL_SCALE = 0.64;
+export const WALL_CENTRE_Z = -0.35;
 
 export function wallTile(side: WallSide, stack: number, level: 0 | 1): [number, number, number] {
   const along = (stack - (WALL_STACKS - 1) / 2) * TILE_W + WALL_RUN[side] * WALL_SHIFT;

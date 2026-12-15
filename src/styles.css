@@ -1229,3 +1229,20 @@
 .joker-reveal { position: absolute; top: 30%; left: 50%; transform: translateX(-50%); z-index: 45; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 26px; border-radius: 16px; background: rgba(40, 20, 60, .92); border: 2px solid rgba(255, 210, 120, .85); box-shadow: 0 0 30px rgba(255, 200, 100, .6); color: #ffe9b0; font-weight: 700; font-size: 1.3rem; pointer-events: none; animation: jokerPop .45s ease-out; }
 .joker-reveal small { font-size: .85rem; font-weight: 500; opacity: .85; }
 @keyframes jokerPop { from { transform: translateX(-50%) scale(.6); opacity: 0; } to { transform: translateX(-50%) scale(1); opacity: 1; } }
+.result-roof { position: relative; display: flex; justify-content: center; margin: 4px auto -6px; width: min(300px, 80%); }
+.result-roof-svg { width: 100%; height: auto; filter: drop-shadow(0 4px 8px rgba(0,0,0,.45)); }
+.result-roof-joker { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%) scale(.8); }
+.paytable { position: absolute; top: 120px; right: 0; z-index: 35; display: flex; align-items: flex-start; flex-direction: row-reverse; outline: none; }
+.paytable-tab { writing-mode: vertical-rl; padding: 12px 7px; border-radius: 10px 0 0 10px; background: rgba(20, 40, 30, .9); border: 1px solid rgba(255, 210, 120, .6); border-right: 0; color: #ffe9b0; font-weight: 700; font-size: .9rem; letter-spacing: .05em; cursor: default; }
+.paytable-panel { display: none; width: 300px; max-height: 70vh; overflow: auto; padding: 10px 12px; border-radius: 12px 0 0 12px; background: rgba(15, 30, 24, .96); border: 1px solid rgba(255, 210, 120, .6); color: #f2ecd8; font-size: .8rem; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+.paytable:hover .paytable-panel, .paytable:focus .paytable-panel, .paytable:focus-within .paytable-panel { display: block; }
+.paytable-panel h4 { margin: 8px 0 4px; color: #ffd98a; font-size: .78rem; text-transform: uppercase; letter-spacing: .05em; }
+.paytable-panel h4:first-child { margin-top: 0; }
+.paytable-panel ul { list-style: none; margin: 0; padding: 0; }
+.paytable-panel li { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; border-bottom: 1px dotted rgba(255,255,255,.12); }
+.paytable-panel b { color: #ffe9b0; white-space: nowrap; }
+.coin-layer { position: absolute; inset: 0; z-index: 55; pointer-events: none; overflow: hidden; }
+.coin { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff4b0 0%, #ffd34d 45%, #c58a12 100%); border: 2px solid #8a5a06; box-shadow: 0 0 12px rgba(255, 215, 90, .9), inset 0 0 0 3px rgba(255, 244, 176, .55); opacity: 0; animation: coinFly 1.2s cubic-bezier(.3, .1, .3, 1) forwards; }
+@keyframes coinFly { 0% { opacity: 0; transform: translate(0, 0) scale(.4) rotateY(0); } 12% { opacity: 1; } 55% { transform: translate(calc(var(--dx) * .6), calc(var(--dy) * .6 - 60px)) scale(1.15) rotateY(540deg); } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(.6) rotateY(1080deg); } }
+.coin-plus { position: absolute; transform: translate(-50%, -50%); color: #ffe27a; font-weight: 800; font-size: 1.6rem; text-shadow: 0 0 10px rgba(255, 200, 60, .9), 0 2px 4px rgba(0,0,0,.6); opacity: 0; animation: coinPlus 1.6s ease-out 0.9s forwards; }
+@keyframes coinPlus { 0% { opacity: 0; transform: translate(-50%, -30%) scale(.6); } 25% { opacity: 1; transform: translate(-50%, -80%) scale(1.2); } 100% { opacity: 0; transform: translate(-50%, -170%) scale(1); } }

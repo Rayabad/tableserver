@@ -128,10 +128,7 @@ function replaceFlowersFor(state: MatchState, seat: Seat) {
       if (repl) p.hand.push(repl);
     }
     if (p.flowers.length >= 13 && p.flowers.length - bonus.length < 13) {
-      payEach(state, seat, 20, `${p.name} collects 13 flowers.`);
-    }
-    if (p.flowers.length >= 16 && p.flowers.length - bonus.length < 16) {
-      payEach(state, seat, 20, `${p.name} collects 16 flowers.`);
+      payEach(state, seat, 1, `${p.name} collects all 13 flowers.`);
     }
   }
   p.hand = sortHand(p.hand);
@@ -144,6 +141,11 @@ function replaceFlowersFor(state: MatchState, seat: Seat) {
  */
 function replaceAllFlowers(state: MatchState) {
   state.flowerPasses = [[], [], [], []];
+  // Dealt no flowers at all: every opponent pays $1.
+  for (let s = 0; s < 4; s++) {
+    const p = state.players[s as Seat];
+    if (!p.hand.some((t) => isBonus(t.kind))) payEach(state, s as Seat, 1, `${p.name} was dealt no flowers.`);
+  }
   for (let round = 0; round < 8; round++) {
     let any = false;
     for (let s = 0; s < 4; s++) {
@@ -159,8 +161,7 @@ function replaceAllFlowers(state: MatchState) {
         const repl = drawFrom(state, true);
         if (repl) p.hand.push(repl);
       }
-      if (p.flowers.length >= 13 && before < 13) payEach(state, s as Seat, 20, `${p.name} collects 13 flowers.`);
-      if (p.flowers.length >= 16 && before < 16) payEach(state, s as Seat, 20, `${p.name} collects 16 flowers.`);
+      if (p.flowers.length >= 13 && before < 13) payEach(state, s as Seat, 1, `${p.name} collects all 13 flowers.`);
     }
     if (!any) break;
   }
@@ -175,7 +176,14 @@ function finishWin(
   tile: Tile | null,
 ): MatchState {
   const player = state.players[winner];
-  const { points, patterns } = scoreWin({
+  const winKind = tile?.kind;
+  let seen = 0;
+  if (winKind) {
+    seen += player.hand.filter((t) => t.kind === winKind).length;
+    for (const pl of state.players) for (const m of pl.melds) seen += m.tiles.filter((t) => t.kind === winKind).length;
+    seen += state.discards.filter((d) => d.tile.kind === winKind).length;
+  }
+  const { points, patterns, jokerUsed } = scoreWin({
     player,
     concealed: player.hand,
     winTile: tile,
@@ -184,6 +192,9 @@ function finishWin(
     dealer: state.dealer,
     from,
     joker: state.joker ?? null,
+    jokerMode: !!state.jokerMode,
+    doubles: !!state.roll && state.roll.dice[0] === state.roll.dice[1],
+    winKindSeen: seen,
   });
   const payments = settlePayments({
     winner,
@@ -204,6 +215,7 @@ function finishWin(
     hand: player.hand.slice(),
     melds: player.melds.slice(),
     flowers: player.flowers.slice(),
+    joker: jokerUsed ? state.joker ?? null : null,
   };
   pushLog(
     state,
@@ -314,7 +326,7 @@ function resolveQueued(
     p.hand = removeIds(p.hand, taken.map((t) => t.id));
     p.melds.push({ type: "kong", tiles: [...taken, tile], concealed: false, from });
     pushLog(state, `${p.name} kangs.`);
-    payEach(state, claim.seat, 10, `${p.name} — exposed kang.`);
+    payEach(state, claim.seat, 1, `${p.name} — exposed kang.`);
     // A kang earns one more bunot, taken from the flower wall.
     p.hand = sortHand(p.hand);
     return goDraw(state, claim.seat, now, true);
@@ -375,6 +387,9 @@ function dealWall(state: MatchState, now: number, given?: WallPlan): MatchState 
     }
     state.jokerDice = dice;
     state.joker = kind ?? suitedKind(SUITS[dice[0] % 3], dice[1] + 2);
+    for (const p of state.players) {
+      if (p.hand.filter((t) => t.kind === state.joker).length >= 4) payEach(state, p.seat, 1, `${p.name} holds all four jokers.`);
+    }
   }
 
   // The mano's turn starts now, so any flower held from the deal is laid and replaced right away.
@@ -570,7 +585,7 @@ export function reduce(state: MatchState, action: ClientAction, now: number): Ma
     p.hand = removeIds(p.hand, taken.map((t) => t.id));
     p.melds.push({ type: "kong", tiles: taken, concealed: true, from: null });
     pushLog(next, `${p.name} — secret kang.`);
-    payEach(next, action.seat, 20, `${p.name} collects for a secret kang.`);
+    payEach(next, action.seat, 2, `${p.name} collects for a secret kang.`);
     p.hand = sortHand(p.hand);
     return goDraw(next, action.seat, now, true);
   }
@@ -587,7 +602,7 @@ export function reduce(state: MatchState, action: ClientAction, now: number): Ma
     meld.type = "kong";
     meld.tiles = [...meld.tiles, extra];
     pushLog(next, `${p.name} — sagasa.`);
-    payEach(next, action.seat, 10, `${p.name} collects for sagasa.`);
+    payEach(next, action.seat, 2, `${p.name} collects for sagasa.`);
     p.hand = sortHand(p.hand);
     return goDraw(next, action.seat, now, true);
   }

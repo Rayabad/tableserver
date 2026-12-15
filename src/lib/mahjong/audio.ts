@@ -380,3 +380,15 @@ export function celebrationMusic() {
   // final bell chord
   [0, 3, 4, 8].forEach((n) => bell(PENTA[n], 16 * beat, 2.4, 0.2));
 }
+
+/** Coins chinking: a quick run of bright metallic pings, more of them for a bigger payment. */
+export function sfxCoins(count = 5) {
+  const n = Math.max(3, Math.min(10, count));
+  for (let i = 0; i < n; i++) {
+    setTimeout(() => {
+      const f = 1900 + Math.random() * 1400;
+      beep(f, 0.09, "triangle", 0.12);
+      click(f * 1.5, 14, 0.05, 0.1);
+    }, i * 70 + Math.random() * 25);
+  }
+}

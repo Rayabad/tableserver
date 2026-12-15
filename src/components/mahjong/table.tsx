@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { DiceRoll } from "@/components/mahjong/dice-roll";
 import { ManoRoll } from "@/components/mahjong/mano-roll";
 import { landTile, rememberFlight, takeFlight } from "@/components/mahjong/tile-motion";
-import { sfxTileClack } from "@/lib/mahjong/audio";
+import { sfxCoins, sfxTileClack } from "@/lib/mahjong/audio";
 import { sparkleAtElement, sparkleBurst, sparkleShower } from "@/lib/mahjong/sparkle";
 import { PlayerAvatar, useSeatMoods, type Reaction } from "@/components/mahjong/avatar";
 import { DEAL_TOTAL_MS, buildDeal, buildFlowers, countSeconds, flowerSeconds } from "@/components/mahjong/deal-anim";
@@ -593,6 +593,8 @@ export function MahjongTable({
             <MahjongTile tile={{ id: "joker-badge", kind: view.joker } as Tile} size="tiny" />
           </div>
         ) : null}
+        <PayTable jokerMode={view.jokerMode} />
+        <CoinMagic view={view} byRel={byRel} />
         {mode3d ? null : (<>
         <SeatRack view={view} seat={byRel.north} where="north" reaction={moods[byRel.north]} showFlowers={stage === "ready"} />
         <SeatRack view={view} seat={byRel.west} where="west" reaction={moods[byRel.west]} showFlowers={stage === "ready"} />
@@ -991,6 +993,17 @@ function ResultOverlay({
         {r.patterns.length ? (
           <p className="result-patterns">{r.patterns.join(" · ")}</p>
         ) : null}
+        {r.joker ? (
+          <div className="result-roof" aria-label="This house has a roof: the joker completed the hand">
+            <svg viewBox="0 0 300 70" className="result-roof-svg" aria-hidden="true">
+              <polygon points="6,66 150,6 294,66" fill="#b5532f" stroke="#ffd98a" strokeWidth="4" strokeLinejoin="round" />
+              <polygon points="40,66 150,20 260,66" fill="#c9683f" opacity=".55" />
+            </svg>
+            <span className="result-roof-joker">
+              <MahjongTile tile={{ id: "roof-joker", kind: r.joker } as Tile} size="meld" />
+            </span>
+          </div>
+        ) : null}
         {r.hand.length ? (
           <div className="result-hand">
             {r.melds.map((m, i) => (
@@ -1025,6 +1038,147 @@ function ResultOverlay({
           </Button>
         </div>
       </div>
+    </div>
+  );
+}
+
+
+const PAY_ROWS: { title: string; rows: [string, string][]; jokerOnly?: boolean }[] = [
+  {
+    title: "Paid at once (each opponent pays)",
+    rows: [
+      ["Open kang (claimed discard)", "1"],
+      ["Secret kang (all four drawn)", "2"],
+      ["Sagasa (4th tile added to a pung)", "2"],
+      ["Dealt no flowers, or all 13 flowers", "1"],
+      ["All four jokers in hand", "1"],
+    ],
+  },
+  {
+    title: "Win (each of the three pays the same)",
+    rows: [
+      ["Win by discard", "2"],
+      ["Bunot (self-drawn)", "4"],
+      ["Bunot with a joker in the hand", "6"],
+    ],
+  },
+  {
+    title: "Added to the win",
+    rows: [
+      ["Before the 5th discard", "+2"],
+      ["No joker used", "+1"],
+      ["Bunot joker (last tile is the joker)", "+2"],
+      ["Single wait on the joker", "+2"],
+      ["Single wait (pair, paningit, edge)", "+1"],
+      ["All up, all down, all chow, no flowers", "+1 each"],
+      ["Hardest (last tile of its kind)", "+2"],
+      ["Eskalera, siete pares, all pung, flush, bisaklat", "+4 each"],
+      ["Dealer's break dice were doubles", "x2"],
+    ],
+  },
+];
+
+/** A hover tab on the right edge that opens the payout chart (numbers only). */
+function PayTable({ jokerMode }: { jokerMode: boolean }) {
+  return (
+    <div className="paytable" tabIndex={0} aria-label="Pay table">
+      <span className="paytable-tab">Paytable</span>
+      <div className="paytable-panel">
+        {PAY_ROWS.map((g) => (
+          <section key={g.title}>
+            <h4>{g.title}</h4>
+            <ul>
+              {g.rows
+                .filter(([name]) => jokerMode || !/joker/i.test(name))
+                .map(([name, n]) => (
+                  <li key={name}>
+                    <span>{name}</span>
+                    <b>{n}</b>
+                  </li>
+                ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+
+type CoinBurst = { id: number; from: [number, number]; to: [number, number]; amount: number; n: number };
+const SEAT_XY: Record<"north" | "south" | "east" | "west", [number, number]> = {
+  north: [50, 14],
+  south: [50, 84],
+  west: [8, 50],
+  east: [92, 50],
+};
+
+/**
+ * Coin magic: whenever chips change hands (an instant bonus or a win), gold coins fly from each
+ * payer to the player who collects, with a sparkle and a "+n" where they land, plus a coin chink.
+ */
+function CoinMagic({ view, byRel }: { view: ClientView; byRel: { north: Seat; east: Seat; west: Seat; south: Seat } }) {
+  const prev = useRef<number[] | null>(null);
+  const prevRound = useRef(view.round);
+  const [bursts, setBursts] = useState<CoinBurst[]>([]);
+  const nextId = useRef(1);
+  const chipsKey = view.players.map((p) => p.chips).join(",");
+  useEffect(() => {
+    const now = view.players.map((p) => p.chips);
+    const before = prev.current;
+    prev.current = now;
+    if (!before || before.length !== now.length) return;
+    const rel = (seat: Seat): keyof typeof SEAT_XY =>
+      byRel.south === seat ? "south" : byRel.north === seat ? "north" : byRel.west === seat ? "west" : "east";
+    const deltas = now.map((c, i) => c - before[i]);
+    const winners = deltas.map((d, i) => (d > 0 ? i : -1)).filter((i) => i >= 0);
+    if (!winners.length) return;
+    const fresh: CoinBurst[] = [];
+    for (const w of winners) {
+      for (let i = 0; i < deltas.length; i++) {
+        if (deltas[i] >= 0) continue;
+        const share = Math.min(-deltas[i], deltas[w]);
+        fresh.push({
+          id: nextId.current++,
+          from: SEAT_XY[rel(i as Seat)],
+          to: SEAT_XY[rel(w as Seat)],
+          amount: share,
+          n: Math.max(4, Math.min(12, 3 + share * 2)),
+        });
+      }
+    }
+    if (!fresh.length) return;
+    setBursts((b) => [...b, ...fresh]);
+    sfxCoins(Math.max(...fresh.map((f) => f.n)));
+    const ids = new Set(fresh.map((f) => f.id));
+    const t = window.setTimeout(() => setBursts((b) => b.filter((x) => !ids.has(x.id))), 2600);
+    prevRound.current = view.round;
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chipsKey]);
+  if (!bursts.length) return null;
+  return (
+    <div className="coin-layer" aria-hidden="true">
+      {bursts.map((b) => (
+        <div key={b.id}>
+          {Array.from({ length: b.n }, (_, i) => (
+            <span
+              key={i}
+              className="coin"
+              style={{
+                left: `${b.from[0]}%`,
+                top: `${b.from[1]}%`,
+                ["--dx" as string]: `${(b.to[0] - b.from[0]) * 1}vw`,
+                ["--dy" as string]: `${(b.to[1] - b.from[1]) * 0.9}vh`,
+                animationDelay: `${i * 70}ms`,
+              }}
+            />
+          ))}
+          <span className="coin-plus" style={{ left: `${b.to[0]}%`, top: `${b.to[1]}%` }}>
+            +{b.amount}
+          </span>
+        </div>
+      ))}
     </div>
   );
 }

@@ -65,6 +65,8 @@ export interface RoundResult {
   hand: Tile[];
   melds: Meld[];
   flowers: Tile[];
+  /** The joker kind, when the winning hand used it as a wild tile (shows the roof). */
+  joker?: Kind | null;
 }
 
 export interface LogLine {
