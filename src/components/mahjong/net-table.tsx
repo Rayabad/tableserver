@@ -7,7 +7,7 @@ import { chimeClaim, chimeDiscard, chimeDraw, chimeWin, unlockAudio } from "@/li
 import { createMatch, drawMano, nextDealInfo, reduce, selectView } from "@/lib/mahjong/engine";
 import { fetchWallPlan } from "@/lib/mahjong/wall-client";
 import type { ClientAction, ClientView, MatchState, Seat } from "@/lib/mahjong/types";
-import { HOUSE_NAMES } from "@/lib/mahjong/types";
+import { HOUSE_NAMES, HOUSE_NAMES_JOKER } from "@/lib/mahjong/types";
 import { useP2PRoom } from "@/lib/multiplayer/use-p2p-room";
 import { Copy, Check } from "lucide-react";
 
@@ -24,6 +24,7 @@ function isWire(v: unknown): v is Wire {
 export function NetTable({
   code,
   role,
+  joker,
   name,
   muted,
   onToggleMute,
@@ -32,6 +33,8 @@ export function NetTable({
 }: {
   code: string;
   role: "host" | "guest";
+  /** The host chose a Joker table: a wild tile each round, with Victor and Orlan as house players. */
+  joker?: boolean;
   name: string;
   muted: boolean;
   onToggleMute: () => void;
@@ -39,7 +42,7 @@ export function NetTable({
   onHelp: () => void;
 }) {
   // The host's table is listed in the lobby until the first deal.
-  const openRef = useRef<() => boolean>(() => false);
+  const openRef = useRef<() => false | "standard" | "joker">(() => false);
   const p2p = useP2PRoom({ room: `mesa-${code}`, name, isOpen: () => openRef.current() });
   const [match, setMatch] = useState<MatchState | null>(null);
   const [view, setView] = useState<ClientView | null>(null);
@@ -47,7 +50,7 @@ export function NetTable({
   const [copied, setCopied] = useState(false);
   const [roster, setRoster] = useState<{ id: string; name: string; seat: Seat }[]>([]);
   const matchRef = useRef<MatchState | null>(null);
-  openRef.current = () => role === "host" && !matchRef.current;
+  openRef.current = () => (role === "host" && !matchRef.current ? (joker ? "joker" : "standard") : false);
   // Secret only the host holds; the server gives the stored wall to whoever shows it.
   const wallKey = useRef(
     typeof crypto !== "undefined" && crypto.randomUUID
@@ -196,13 +199,13 @@ export function NetTable({
       if (guest) return { id: guest.id, name: guest.name, kind: "remote" as const };
       return {
         id: `ai-${seat}`,
-        name: HOUSE_NAMES[seat - 1],
+        name: (joker ? HOUSE_NAMES_JOKER : HOUSE_NAMES)[seat - 1],
         kind: fillHouse || true ? ("ai" as const) : ("ai" as const),
       };
     });
     const now = performance.now();
     const dealt = reduce(
-      createMatch({ seed, humanName: name, now, extras }),
+      createMatch({ seed, humanName: name, now, extras, joker: !!joker }),
       plan ? { type: "deal", plan } : { type: "deal" },
       now,
     );
@@ -226,7 +229,7 @@ export function NetTable({
   if (!view) {
     return (
       <div className="wait-room">
-        <p className="lobby-kicker">Table {streetFromCode(code) ?? code}</p>
+        <p className="lobby-kicker">{joker ? "Joker table" : "Table"} {streetFromCode(code) ?? code}</p>
         <h1 className="lobby-title">Four chairs</h1>
         <p className="lobby-lede">
           {role === "host"
@@ -305,6 +308,7 @@ export function NetTable({
 
   return (
     <MahjongTable
+      tableName={streetFromCode(code) ?? code}
       onAnimating={onAnimating}
       view={view}
       selectedId={selectedId}

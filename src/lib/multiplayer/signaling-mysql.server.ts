@@ -124,7 +124,7 @@ async function handleGet(url: URL): Promise<Response> {
   await db.query(
     `INSERT INTO rtc_peers (room, peer, name, last_seen, open_table) VALUES (?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE name = VALUES(name), last_seen = VALUES(last_seen), open_table = VALUES(open_table)`,
-    [room, peer, name, now, url.searchParams.get("open") === "1" ? 1 : 0],
+    [room, peer, name, now, url.searchParams.get("open") === "2" ? 2 : url.searchParams.get("open") === "1" ? 1 : 0],
   );
 
   const [peerRows] = await db.query<mysql.RowDataPacket[]>(
@@ -190,12 +190,12 @@ export function mysqlConfigured(): boolean {
   return Boolean(process.env.MYSQL_HOST && process.env.MYSQL_DATABASE && process.env.MYSQL_USER);
 }
 
-export async function listOpenRoomsMysql(): Promise<{ room: string; players: number }[]> {
+export async function listOpenRoomsMysql(): Promise<{ room: string; players: number; joker: boolean }[]> {
   await ensureSchema();
   const [rows] = await getPool().query<mysql.RowDataPacket[]>(
     `SELECT room, COUNT(*) AS players, MAX(open_table) AS is_open FROM rtc_peers
-     WHERE last_seen > ? GROUP BY room HAVING is_open = 1 AND players < 4 LIMIT 50`,
+     WHERE last_seen > ? GROUP BY room HAVING is_open >= 1 AND players < 4 LIMIT 50`,
     [Date.now() - PEER_TTL_MS],
   );
-  return rows.map((r) => ({ room: String(r.room), players: Number(r.players) }));
+  return rows.map((r) => ({ room: String(r.room), players: Number(r.players), joker: Number(r.is_open) === 2 }));
 }

@@ -1,4 +1,4 @@
-export type OpenTable = { code: string; name: string; players: number };
+export type OpenTable = { code: string; name: string; players: number; joker?: boolean };
 
 /** Tables waiting for players, for the lobby list. */
 export async function fetchRooms(): Promise<OpenTable[]> {

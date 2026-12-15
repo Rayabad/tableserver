@@ -1272,3 +1272,6 @@
 .tile-atlas { position: relative; container-type: inline-size; }
 .tile-num { position: absolute; left: 8%; top: 2%; font: 800 25cqw/1 ui-sans-serif, system-ui, sans-serif; color: #1a1612; pointer-events: none; }
 .invite-row { display: flex; align-items: center; justify-content: center; gap: 16px; flex-wrap: wrap; margin: 12px 0 4px; }
+.open-table-joker { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: linear-gradient(90deg, #7b2cbf, #c0392b); color: #fff; font-style: normal; font-size: .72rem; font-weight: 700; vertical-align: middle; }
+.hud-table { margin: 0 0 2px; font: 700 1.05rem/1.2 var(--font-display, Georgia, serif); color: #ffe9b0; letter-spacing: .01em; }
+.hud-table em { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: linear-gradient(90deg, #7b2cbf, #c0392b); color: #fff; font: 700 .68rem/1.4 ui-sans-serif, system-ui, sans-serif; font-style: normal; vertical-align: middle; }

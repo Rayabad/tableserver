@@ -49,7 +49,7 @@ export function Lobby({
   name: string;
   onName: (v: string) => void;
   onSit: (joker?: boolean) => void;
-  onOpen: () => void;
+  onOpen: (joker?: boolean) => void;
   onJoin: (code: string) => void;
   onHelp: () => void;
 }) {
@@ -115,7 +115,7 @@ export function Lobby({
           <ul className="open-tables" aria-label="Tables waiting for players">
             {tables.map((t) => (
               <li key={t.code}>
-                <span className="open-table-name">{t.name}</span>
+                <span className="open-table-name">{t.name}{t.joker ? <em className="open-table-joker">Joker</em> : null}</span>
                 <span className="open-table-count">
                   {t.players} {t.players === 1 ? "player" : "players"} waiting
                 </span>
@@ -128,8 +128,11 @@ export function Lobby({
         ) : null}
 
         <div className="join-row">
-          <button type="button" className="text-link" onClick={onOpen}>
+          <button type="button" className="text-link" onClick={() => onOpen(false)}>
             Open a table for friends
+          </button>
+          <button type="button" className="text-link" onClick={() => onOpen(true)}>
+            Open a Joker table for friends
           </button>
           {joinOpen ? (
             <form

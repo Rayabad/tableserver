@@ -124,8 +124,11 @@ export function MahjongTable({
   onToggleMute,
   onAnimating,
   xrayHands,
+  tableName,
 }: {
   view: ClientView;
+  /** Online tables show their name (a Manila street, or the code) in the top bar. */
+  tableName?: string;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onAction: (a: ClientAction) => void;
@@ -538,6 +541,7 @@ export function MahjongTable({
     <div className="table-shell">
       <header className="table-hud">
         <div className="hud-left">
+          {tableName ? <p className="hud-table">{tableName}{view.jokerMode ? <em>Joker table</em> : null}</p> : null}
           <p className="hud-kicker">Round {view.round}</p>
           <p className="hud-status">{phaseCopy(view)}</p>
         </div>

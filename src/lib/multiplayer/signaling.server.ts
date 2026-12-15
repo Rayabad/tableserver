@@ -27,7 +27,7 @@ const SIGNAL_TTL_MS = 60_000;
 const MAX_PEERS_PER_ROOM = 32;
 const MAX_SIGNALS_PER_POLL = 200;
 
-type Peer = { name: string; lastSeen: number; open: boolean };
+type Peer = { name: string; lastSeen: number; open: 0 | 1 | 2 };
 type Signal = { id: number; from: string; kind: SignalRow["kind"]; payload: unknown; at: number };
 
 const peers = new Map<string, Map<string, Peer>>(); // room -> peerId -> peer
@@ -87,7 +87,7 @@ function handleGet(url: URL): Response {
     byPeer = new Map();
     peers.set(room, byPeer);
   }
-  byPeer.set(peer, { name, lastSeen: now, open: url.searchParams.get("open") === "1" });
+  byPeer.set(peer, { name, lastSeen: now, open: url.searchParams.get("open") === "2" ? 2 : url.searchParams.get("open") === "1" ? 1 : 0 });
 
   const queued = inbox.get(`${room}|${peer}`) ?? [];
   const signals = queued
@@ -129,13 +129,13 @@ async function handlePost(request: Request): Promise<Response> {
 }
 
 /** Tables that are open and waiting for players (a host who has not dealt yet, fewer than four people). */
-export async function listOpenRooms(): Promise<{ room: string; players: number }[]> {
+export async function listOpenRooms(): Promise<{ room: string; players: number; joker: boolean }[]> {
   if (mysqlConfigured()) return listOpenRoomsMysql();
   prune(Date.now());
-  const out: { room: string; players: number }[] = [];
+  const out: { room: string; players: number; joker: boolean }[] = [];
   for (const [room, byPeer] of peers) {
     const open = [...byPeer.values()].some((p) => p.open);
-    if (open && byPeer.size < 4) out.push({ room, players: byPeer.size });
+    if (open && byPeer.size < 4) out.push({ room, players: byPeer.size, joker: [...byPeer.values()].some((p) => p.open === 2) });
   }
   return out;
 }

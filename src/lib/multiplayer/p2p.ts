@@ -46,7 +46,7 @@ export interface P2PRoomOptions {
   selfId: string;
   name?: string;
   /** True while this peer is hosting a table that is still waiting for players (it is then listed in the lobby). */
-  isOpen?: () => boolean;
+  isOpen?: () => false | "standard" | "joker";
   /** Defaults to VITE_STUN_URLS (comma-separated) or Google public STUN. */
   iceServers?: RTCIceServer[];
   onPeersChanged?: (peers: PeerInfo[]) => void;
@@ -202,7 +202,8 @@ export class P2PRoom {
       name: this.opts.name ?? "",
       since: String(this.cursor),
     });
-    if (this.opts.isOpen?.()) params.set("open", "1");
+    const open = this.opts.isOpen?.();
+    if (open) params.set("open", open === "joker" ? "2" : "1");
     const res = await fetch(`/api/rtc?${params}`);
     if (this.closed) return;
     if (!res.ok) throw new Error(`signaling poll failed: ${res.status}`);

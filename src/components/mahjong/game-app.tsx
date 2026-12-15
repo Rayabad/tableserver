@@ -17,7 +17,7 @@ function makeCode() {
   return s;
 }
 
-type Net = { role: "host" | "guest"; code: string } | null;
+type Net = { role: "host" | "guest"; code: string; joker?: boolean } | null;
 
 export function GameApp() {
   const screen = useMahjong((s) => s.screen);
@@ -77,6 +77,7 @@ export function GameApp() {
           key={`${net.role}-${net.code}`}
           code={net.code}
           role={net.role}
+          joker={net.joker}
           name={name || "You"}
           muted={muted}
           onToggleMute={toggleMute}
@@ -113,7 +114,7 @@ export function GameApp() {
         name={name}
         onName={(v) => useMahjong.getState().setName(v)}
         onSit={(joker) => useMahjong.getState().sitVsHouse(joker)}
-        onOpen={() => {
+        onOpen={(joker) => {
           unlockAudio();
           needSignIn(async () => {
             let taken: string[] = [];
@@ -122,7 +123,7 @@ export function GameApp() {
             } catch {
               /* a street is picked anyway */
             }
-            setNet({ role: "host", code: streetCode(pickFreeStreet(taken)) });
+            setNet({ role: "host", code: streetCode(pickFreeStreet(taken)), joker: !!joker });
           });
         }}
         onJoin={(code) => {

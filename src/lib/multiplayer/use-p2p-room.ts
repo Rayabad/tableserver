@@ -8,7 +8,7 @@ import { P2PRoom, type PeerInfo } from "./p2p";
 export interface UseP2PRoomOptions {
   room?: string;
   name?: string;
-  isOpen?: () => boolean;
+  isOpen?: () => false | "standard" | "joker";
 }
 
 export interface P2PRoomHandle {
