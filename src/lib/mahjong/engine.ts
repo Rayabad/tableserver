@@ -221,13 +221,22 @@ function finishWin(
     state,
     `${player.name} — Mahjong! ${patterns.filter((p) => p !== "Mahjong").join(" · ") || way}`,
   );
+  recordRound(state);
   state.phase = { t: "result", result };
   return state;
+}
+
+/** Adds the finished round to the running ledger: each seat's gain or loss, and their balance after it. */
+function recordRound(state: MatchState) {
+  const start = state.roundStart ?? state.players.map(() => STARTING_CHIPS);
+  const total = state.players.map((p) => p.chips);
+  state.ledger = [...(state.ledger ?? []), { round: state.round, delta: total.map((c, i) => c - start[i]), total }];
 }
 
 function goDraw(state: MatchState, seat: Seat, now: number, replacement = false): MatchState {
   if (state.wall.length === 0 && !(replacement && state.dead.length > 0)) {
     pushLog(state, "The wall is gone. Draw.");
+    recordRound(state);
     state.phase = {
       t: "result",
       result: {
@@ -348,6 +357,7 @@ export function nextDealInfo(state: MatchState): { round: number; dealer: Seat }
 }
 
 function dealWall(state: MatchState, now: number, given?: WallPlan): MatchState {
+  state.roundStart = state.players.map((p) => p.chips);
   const plan = isValidPlan(given) ? given : planFromSeed(state.seed + state.round * 997);
   const dealt = dealFromPlan(plan, state.dealer);
   state.dead = dealt.dead;
@@ -675,6 +685,7 @@ export function selectView(state: MatchState, you: Seat): ClientView {
     joker: state.joker ?? null,
     jokerDice: state.jokerDice ?? null,
     flowerPasses: state.flowerPasses ?? [[], [], [], []],
+    ledger: state.ledger ?? [],
     jokerMode: !!state.jokerMode,
   };
 }

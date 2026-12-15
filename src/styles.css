@@ -1246,3 +1246,12 @@
 @keyframes coinFly { 0% { opacity: 0; transform: translate(0, 0) scale(.4) rotateY(0); } 12% { opacity: 1; } 55% { transform: translate(calc(var(--dx) * .6), calc(var(--dy) * .6 - 60px)) scale(1.15) rotateY(540deg); } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(.6) rotateY(1080deg); } }
 .coin-plus { position: absolute; transform: translate(-50%, -50%); color: #ffe27a; font-weight: 800; font-size: 1.6rem; text-shadow: 0 0 10px rgba(255, 200, 60, .9), 0 2px 4px rgba(0,0,0,.6); opacity: 0; animation: coinPlus 1.6s ease-out 0.9s forwards; }
 @keyframes coinPlus { 0% { opacity: 0; transform: translate(-50%, -30%) scale(.6); } 25% { opacity: 1; transform: translate(-50%, -80%) scale(1.2); } 100% { opacity: 0; transform: translate(-50%, -170%) scale(1); } }
+.score-net { margin-left: 6px; font-size: .72rem; opacity: .9; }
+.ledger { margin-top: 10px; font-size: .74rem; }
+.ledger summary { cursor: pointer; margin-bottom: 4px; }
+.ledger table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.ledger th, .ledger td { padding: 2px 3px; text-align: right; }
+.ledger th:first-child, .ledger td:first-child { text-align: left; }
+.ledger tbody { display: block; max-height: 130px; overflow: auto; }
+.ledger thead, .ledger tbody tr, .ledger tfoot { display: table; width: 100%; table-layout: fixed; }
+.ledger tfoot td { border-top: 1px solid rgba(255,255,255,.2); font-weight: 700; }

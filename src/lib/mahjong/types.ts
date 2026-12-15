@@ -69,6 +69,12 @@ export interface RoundResult {
   joker?: Kind | null;
 }
 
+export interface LedgerRow {
+  round: number;
+  delta: number[];
+  total: number[];
+}
+
 export interface LogLine {
   id: number;
   text: string;
@@ -98,6 +104,10 @@ export interface MatchState {
   jokerDice?: [number, number] | null;
   /** For the deal animation: per seat, how many flowers were laid in each replacement round. */
   flowerPasses?: number[][];
+  /** Chips each seat held when this round was dealt. */
+  roundStart?: number[];
+  /** One row per finished round: what each seat won or lost, and the running balance after it. */
+  ledger?: LedgerRow[];
 }
 
 /** Each pass is the seats still in the roll-off with their dice; the last pass has one winner. */
@@ -152,6 +162,7 @@ export interface ClientView {
   joker: Kind | null;
   jokerDice: [number, number] | null;
   flowerPasses: number[][];
+  ledger: LedgerRow[];
   jokerMode: boolean;
 }
 

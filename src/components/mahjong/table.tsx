@@ -914,11 +914,51 @@ export function MahjongTable({
                   {p.name}
                   {view.dealer === p.seat ? <span className="seat-mano">Mano</span> : null}
                 </span>
-                <span className="tabular-nums">{p.chips}</span>
+                <span className="tabular-nums">
+                  {p.chips}
+                  <small className={cn("score-net", p.chips - 500 > 0 && "text-win", p.chips - 500 < 0 && "text-danger")}>
+                    {p.chips - 500 > 0 ? "+" : ""}
+                    {p.chips - 500}
+                  </small>
+                </span>
               </li>
             );
           })}
         </ol>
+        <details className="ledger" open>
+          <summary className="hud-kicker">Balance by round</summary>
+          <table>
+            <thead>
+              <tr>
+                <th>Rd</th>
+                {view.players.map((p) => (
+                  <th key={p.seat}>{p.name.slice(0, 5)}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {view.ledger.slice(-8).map((row) => (
+                <tr key={row.round}>
+                  <td>{row.round}</td>
+                  {row.delta.map((d, i) => (
+                    <td key={i} className={cn(d > 0 && "text-win", d < 0 && "text-danger")}>
+                      {d > 0 ? "+" : ""}
+                      {d}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td>Bal</td>
+                {view.players.map((p) => (
+                  <td key={p.seat}>{p.chips}</td>
+                ))}
+              </tr>
+            </tfoot>
+          </table>
+        </details>
         <dl className="side-facts">
           <div>
             <dt>Round</dt>
