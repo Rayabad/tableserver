@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { aiMayMove } from "@/lib/mahjong/ai-hold";
 import { pickAiAction } from "./ai";
 import { createMatch, reduce, selectView } from "./engine";
 import { chimeClaim, chimeDiscard, chimeDraw, chimeWin, unlockAudio } from "./audio";
@@ -89,6 +90,7 @@ export const useMahjong = create<MahjongStore>((set, get) => ({
     const phase = match.phase;
     // No timers for people: a claim waits for your Pass or call, and you draw (Bunot) when you press it.
     // Only the house players move on their own.
+    if (!aiMayMove(now)) return;
     if (phase.t === "draw" && match.players[phase.seat].kind === "ai" && now >= phase.thinkUntil) {
       get().dispatch({ type: "draw", seat: phase.seat });
       return;

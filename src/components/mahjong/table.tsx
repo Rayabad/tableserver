@@ -3,6 +3,7 @@ import { DiceRoll } from "@/components/mahjong/dice-roll";
 import { ManoRoll } from "@/components/mahjong/mano-roll";
 import { landTile, rememberFlight, takeFlight } from "@/components/mahjong/tile-motion";
 import { sfxCoins, sfxTileClack } from "@/lib/mahjong/audio";
+import { aiHold } from "@/lib/mahjong/ai-hold";
 import { sparkleAtElement, sparkleBurst, sparkleShower } from "@/lib/mahjong/sparkle";
 import { PlayerAvatar, useSeatMoods, type Reaction } from "@/components/mahjong/avatar";
 import { DEAL_TOTAL_MS, buildDeal, buildFlowers, countSeconds, flowerSeconds } from "@/components/mahjong/deal-anim";
@@ -221,6 +222,18 @@ export function MahjongTable({
   }, [view.round, view.seed, view.phase.t, view.discards.length, mode3d]);
   // Joker table: once the deal and flowers are over, the mano rolls the dice to find the wild tile.
   const [jokerShown, setJokerShown] = useState<string | null>(null);
+  // The house waits while the deal, flowers and joker roll play: the mano goes first, and you see it.
+  useEffect(() => {
+    aiHold.on = stage !== "ready";
+    if (stage === "ready") aiHold.until = performance.now() + 1200;
+  }, [stage]);
+  useEffect(
+    () => () => {
+      aiHold.on = false;
+      aiHold.until = 0;
+    },
+    [],
+  );
   const [jokerFlash, setJokerFlash] = useState(false);
   const dealSeen = useRef<string | null>(null);
   const roundKey = `${view.round}-${view.seed}`;
