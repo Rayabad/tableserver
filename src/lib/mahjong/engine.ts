@@ -138,23 +138,33 @@ function replaceFlowersFor(state: MatchState, seat: Seat) {
 }
 
 /**
- * The deal, as in real play: every player lays down all the flowers they were dealt at once and
- * takes the same number of replacements from the flower wall, one time. A replacement that is
- * itself a flower stays in the hand and waits for that player's next turn.
+ * The deal, as in real play: in each round every player lays down all the flowers in their hand at
+ * once and takes the same number of replacements from the flower wall. A replacement that is itself
+ * a flower is laid in the next round, again by everyone together, until nobody holds a flower.
  */
 function replaceAllFlowers(state: MatchState) {
-  for (let s = 0; s < 4; s++) {
-    const p = state.players[s as Seat];
-    const bonus = p.hand.filter((t) => isBonus(t.kind));
-    if (!bonus.length) continue;
-    p.hand = p.hand.filter((t) => !isBonus(t.kind));
-    p.flowers.push(...bonus);
-    for (let i = 0; i < bonus.length; i++) {
-      const repl = drawFrom(state, true);
-      if (repl) p.hand.push(repl);
+  state.flowerPasses = [[], [], [], []];
+  for (let round = 0; round < 8; round++) {
+    let any = false;
+    for (let s = 0; s < 4; s++) {
+      const p = state.players[s as Seat];
+      const bonus = p.hand.filter((t) => isBonus(t.kind));
+      if (!bonus.length) continue;
+      any = true;
+      const before = p.flowers.length;
+      p.hand = p.hand.filter((t) => !isBonus(t.kind));
+      p.flowers.push(...bonus);
+      state.flowerPasses[s].push(bonus.length);
+      for (let i = 0; i < bonus.length; i++) {
+        const repl = drawFrom(state, true);
+        if (repl) p.hand.push(repl);
+      }
+      if (p.flowers.length >= 13 && before < 13) payEach(state, s as Seat, 20, `${p.name} collects 13 flowers.`);
+      if (p.flowers.length >= 16 && before < 16) payEach(state, s as Seat, 20, `${p.name} collects 16 flowers.`);
     }
-    p.hand = sortHand(p.hand);
+    if (!any) break;
   }
+  for (const p of state.players) p.hand = sortHand(p.hand);
 }
 
 function finishWin(
@@ -649,6 +659,7 @@ export function selectView(state: MatchState, you: Seat): ClientView {
       winningTiles(p.hand, p.melds, state.joker ?? null).length > 0,
     joker: state.joker ?? null,
     jokerDice: state.jokerDice ?? null,
+    flowerPasses: state.flowerPasses ?? [[], [], [], []],
     jokerMode: !!state.jokerMode,
   };
 }

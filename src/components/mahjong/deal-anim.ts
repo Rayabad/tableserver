@@ -271,6 +271,7 @@ export function breakPoint(view: ClientView, seatOf: Record<Where, Seat>): { pos
 // summons a replacement from the flower wall (the end of the bonus wall, always marked). ----
 export const FLOWER_STEP = 0.12; // seconds between one player's flowers, laid almost together
 const FLOWER_SEAT_OFFSET = 0.18; // seconds between seats
+const FLOWER_ROUND_GAP = 2.0; // seconds before the next replacement round
 const FLOWER_SEAT_PAUSE = 0.35; // seconds for a seat with nothing to lay
 
 /** Flat slot at a player's left, in front of the rack, for the n-th laid flower. */
@@ -320,8 +321,12 @@ function flowerSteps(view: ClientView, seatOf: Record<Where, Seat>): { steps: Fl
     if (!f) continue;
     const base = 0.4 + k * FLOWER_SEAT_OFFSET;
     seats.push({ where, at: base });
+    // Which replacement round each flower was laid in (a flower drawn as a replacement is laid in the next round).
+    const passes = view.flowerPasses?.[seatOf[where] as number] ?? [];
+    const roundOf: number[] = [];
+    passes.forEach((cnt, r) => { for (let q = 0; q < cnt; q++) roundOf.push(r); });
     for (let j = 0; j < f; j++) {
-      const at = base + j * FLOWER_STEP;
+      const at = base + (roundOf[j] ?? 0) * FLOWER_ROUND_GAP + (j - roundOf.indexOf(roundOf[j] ?? 0)) * FLOWER_STEP;
       steps.push({ where, seatIdx: k, j, at, n });
       last = Math.max(last, at);
       n++;

@@ -221,6 +221,7 @@ export function MahjongTable({
   }, [view.round, view.seed, view.phase.t, view.discards.length, mode3d]);
   // Joker table: once the deal and flowers are over, the mano rolls the dice to find the wild tile.
   const [jokerShown, setJokerShown] = useState<string | null>(null);
+  const [jokerFlash, setJokerFlash] = useState(false);
   const dealSeen = useRef<string | null>(null);
   const roundKey = `${view.round}-${view.seed}`;
   useEffect(() => {
@@ -586,7 +587,7 @@ export function MahjongTable({
             ) : null}
           </div>
         ) : null}
-        {view.jokerMode && view.joker && jokerShown === roundKey ? (
+        {view.jokerMode && view.joker && (jokerShown === roundKey || (stage === "ready" && dealSeen.current !== roundKey)) ? (
           <div className="joker-badge" title="Joker: this tile can stand for any tile that completes your hand">
             <span>Joker</span>
             <MahjongTile tile={{ id: "joker-badge", kind: view.joker } as Tile} size="tiny" />
@@ -621,6 +622,13 @@ export function MahjongTable({
             onDone={() => setStage(mode3d ? "rising" : "rolling")}
           />
         ) : null}
+        {jokerFlash && view.joker ? (
+          <div className="joker-reveal" aria-live="polite">
+            <span>The Joker is</span>
+            <MahjongTile tile={{ id: "joker-reveal", kind: view.joker } as Tile} size="hand" />
+            <small>It can be any tile that completes your hand.</small>
+          </div>
+        ) : null}
         {stage === "joker" && view.jokerDice ? (
           <>
             <p className="joker-caption">{view.players[view.dealer]?.name ?? "The mano"} rolls for the Joker…</p>
@@ -632,6 +640,8 @@ export function MahjongTable({
               onDone={() => {
                 sparkleAtElement(document.querySelector(".dice-tray"), { count: 40, spread: 140, size: 22 });
                 setJokerShown(roundKey);
+                setJokerFlash(true);
+                window.setTimeout(() => setJokerFlash(false), 3200);
                 setStage("ready");
               }}
             />

@@ -94,6 +94,8 @@ export interface MatchState {
   joker?: Kind | null;
   /** The mano's roll that found the joker: counted into the flower wall to the first suited tile. */
   jokerDice?: [number, number] | null;
+  /** For the deal animation: per seat, how many flowers were laid in each replacement round. */
+  flowerPasses?: number[][];
 }
 
 /** Each pass is the seats still in the roll-off with their dice; the last pass has one winner. */
@@ -147,6 +149,7 @@ export interface ClientView {
   /** The wild tile kind this round, or null when the table has no joker. */
   joker: Kind | null;
   jokerDice: [number, number] | null;
+  flowerPasses: number[][];
   jokerMode: boolean;
 }
 
