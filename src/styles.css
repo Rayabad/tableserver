@@ -1222,3 +1222,6 @@
 /* The one big button on the landing page. */
 .play-big { width: 100%; max-width: 560px; height: auto; padding: 22px 32px; font-size: 1.45rem; font-weight: 700; line-height: 1.25; border-radius: 18px; white-space: normal; gap: 12px; }
 @media (min-width: 640px) { .play-big { font-size: 1.7rem; padding: 26px 44px; } }
+
+.joker-badge { position: absolute; top: 64px; left: 12px; z-index: 30; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 12px; background: rgba(40, 20, 60, .82); border: 1px solid rgba(255, 210, 120, .7); box-shadow: 0 0 16px rgba(255, 200, 100, .45); color: #ffe9b0; font-weight: 700; font-size: .95rem; pointer-events: auto; }
+.joker-btn { background: linear-gradient(135deg, #7a2fb8, #c0392b); color: #fff; margin-top: 4px; }

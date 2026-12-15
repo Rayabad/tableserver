@@ -138,7 +138,8 @@ export function isSevenPairsPattern(concealed: Tile[], exposed: Meld[]): boolean
   return false;
 }
 
-export function isWinningHand(concealed: Tile[], exposed: Meld[]): boolean {
+export function isWinningHand(concealed: Tile[], exposed: Meld[], joker?: Kind | null): boolean {
+  if (joker && concealed.some((t) => t.kind === joker)) return isWinningHandWild(concealed, exposed, joker);
   const needSets = 5 - exposed.length;
   const n = concealed.length;
   if (needSets < 0) return false;
@@ -147,16 +148,142 @@ export function isWinningHand(concealed: Tile[], exposed: Meld[]): boolean {
   return isStandardWin(concealed);
 }
 
-export function winningTiles(concealed: Tile[], exposed: Meld[]): Kind[] {
+/**
+ * Every tile kind that would complete the hand. Winds, dragons and flowers are bonus tiles in Filipino mahjong,
+ * so only the 27 suited kinds can ever be a wait. With a joker kind, any joker tile in the hand is wild.
+ */
+export function winningTiles(concealed: Tile[], exposed: Meld[], joker?: Kind | null): Kind[] {
   const hits: Kind[] = [];
   for (const suit of SUITS) {
     for (let r = 1; r <= 9; r++) {
       const kind = suitedKind(suit, r);
       const ghost: Tile = { id: `wait-${kind}`, kind };
-      if (isWinningHand([...concealed, ghost], exposed)) hits.push(kind);
+      if (isWinningHand([...concealed, ghost], exposed, joker)) hits.push(kind);
     }
   }
   return hits;
+}
+
+/** The waits with how many copies could still be out there, given the tiles you can already see. */
+export function waitOuts(
+  concealed: Tile[],
+  exposed: Meld[],
+  joker: Kind | null | undefined,
+  seen: Map<Kind, number>,
+): { kind: Kind; left: number }[] {
+  return winningTiles(concealed, exposed, joker).map((kind) => ({ kind, left: Math.max(0, 4 - (seen.get(kind) ?? 0)) }));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Joker (wild tile) support. A joker tile can stand for any suited tile that completes the hand.
+// ---------------------------------------------------------------------------------------------
+
+const KIND_INDEX = new Map<Kind, number>();
+const KIND_AT: Kind[] = [];
+for (const suit of SUITS) for (let r = 1; r <= 9; r++) {
+  KIND_INDEX.set(suitedKind(suit, r), KIND_AT.length);
+  KIND_AT.push(suitedKind(suit, r));
+}
+
+/** Can the real (non-joker) tiles, filled out by `wild` jokers, form exactly `sets` sets plus one pair? */
+function wildSolve(c: number[], wild: number, sets: number, pairUsed: boolean, memo: Map<string, boolean>): boolean {
+  let i = 0;
+  while (i < 27 && c[i] === 0) i++;
+  if (i === 27) return wild === 3 * sets + (pairUsed ? 0 : 2);
+  const key = c.join("") + "|" + wild + "|" + sets + "|" + (pairUsed ? 1 : 0);
+  const hit = memo.get(key);
+  if (hit !== undefined) return hit;
+  let ok = false;
+
+  if (!pairUsed) {
+    const take = Math.min(2, c[i]);
+    const need = 2 - take;
+    if (need <= wild) {
+      c[i] -= take;
+      ok = wildSolve(c, wild - need, sets, true, memo);
+      c[i] += take;
+    }
+  }
+  if (!ok && sets > 0) {
+    const take = Math.min(3, c[i]);
+    const need = 3 - take;
+    if (need <= wild) {
+      c[i] -= take;
+      ok = wildSolve(c, wild - need, sets - 1, pairUsed, memo);
+      c[i] += take;
+    }
+  }
+  if (!ok && sets > 0) {
+    const rank = (i % 9) + 1;
+    const base = i - (rank - 1);
+    // Runs that contain this tile. Anything lower than it is a joker, because i is the lowest tile left.
+    for (let start = Math.max(1, rank - 2); start <= Math.min(7, rank) && !ok; start++) {
+      let need = 0;
+      const used: number[] = [];
+      for (let m = start; m < start + 3; m++) {
+        const idx = base + m - 1;
+        if (c[idx] > 0 && !used.includes(idx)) used.push(idx);
+        else need++;
+      }
+      if (need > wild) continue;
+      for (const idx of used) c[idx] -= 1;
+      ok = wildSolve(c, wild - need, sets - 1, pairUsed, memo);
+      for (const idx of used) c[idx] += 1;
+    }
+  }
+  memo.set(key, ok);
+  return ok;
+}
+
+/** Pairs only (seven pairs): each odd kind needs one joker, and leftover jokers pair up with each other. */
+function wildAllPairs(c: number[], wild: number): boolean {
+  let odd = 0;
+  for (const n of c) if (n % 2 === 1) odd++;
+  return wild >= odd && (wild - odd) % 2 === 0;
+}
+
+function isWinningHandWild(concealed: Tile[], exposed: Meld[], joker: Kind): boolean {
+  const needSets = 5 - exposed.length;
+  if (needSets < 0) return false;
+  const c: number[] = new Array(27).fill(0);
+  let wild = 0;
+  for (const t of concealed) {
+    if (t.kind === joker) wild++;
+    else {
+      const i = KIND_INDEX.get(t.kind);
+      if (i === undefined) return false;
+      c[i]++;
+    }
+  }
+  const n = concealed.length;
+
+  // Seven pairs (one exposed set and 14 hidden tiles), or seven pairs plus one set (17 hidden tiles).
+  if (exposed.length === 1 && n === 14 && wildAllPairs(c, wild)) return true;
+  if (exposed.length === 0 && n === 17) {
+    for (let i = 0; i < 27; i++) {
+      // a pung of kind i
+      const take = Math.min(3, c[i]);
+      if (3 - take <= wild) {
+        c[i] -= take;
+        const good = wildAllPairs(c, wild - (3 - take));
+        c[i] += take;
+        if (good) return true;
+      }
+      const rank = (i % 9) + 1;
+      if (rank <= 7) {
+        const taken = [i, i + 1, i + 2].filter((idx) => c[idx] > 0);
+        const need = 3 - taken.length;
+        if (need <= wild) {
+          for (const idx of taken) c[idx]--;
+          const good = wildAllPairs(c, wild - need);
+          for (const idx of taken) c[idx]++;
+          if (good) return true;
+        }
+      }
+    }
+  }
+  if (n !== 3 * needSets + 2) return false;
+  return wildSolve(c, wild, needSets, false, new Map());
 }
 
 export function hasEscalera(concealed: Tile[], exposed: Meld[]): boolean {

@@ -1,6 +1,6 @@
 import { collectClaims, findChowOptions } from "./engine";
 import { countKinds, isSuited, rankOf, suitOf } from "./tiles";
-import type { Claim, ClientAction, MatchState, Seat, Tile } from "./types";
+import type { Claim, ClientAction, Kind, MatchState, Seat, Tile } from "./types";
 import { isWinningHand, winningTiles } from "./win";
 
 function usefulness(hand: Tile[]): number {
@@ -21,13 +21,14 @@ function usefulness(hand: Tile[]): number {
   return u;
 }
 
-export function pickDiscard(hand: Tile[], melds: MatchState["players"][0]["melds"]): Tile {
+export function pickDiscard(hand: Tile[], melds: MatchState["players"][0]["melds"], joker?: Kind | null): Tile {
   let best = hand[0];
   let bestQ = -Infinity;
   for (const t of hand) {
     const rest = hand.filter((x) => x.id !== t.id);
-    const waits = winningTiles(rest, melds);
-    const q = waits.length * 80 + usefulness(rest);
+    const waits = winningTiles(rest, melds, joker);
+    // A wild tile is worth far more than any ordinary one: only throw it if there is nothing else.
+    const q = waits.length * 80 + usefulness(rest) - (joker && t.kind === joker ? 400 : 0);
     if (q > bestQ) {
       bestQ = q;
       best = t;
@@ -37,14 +38,14 @@ export function pickDiscard(hand: Tile[], melds: MatchState["players"][0]["melds
 }
 
 /** Discard help for you: the best tiles to throw, best first (one tile per kind, at most three kinds). */
-export function discardHints(hand: Tile[], melds: MatchState["players"][0]["melds"]): { id: string; best: boolean; jump: number }[] {
+export function discardHints(hand: Tile[], melds: MatchState["players"][0]["melds"], joker?: Kind | null): { id: string; best: boolean; jump: number }[] {
   const seen = new Set<string>();
   const scored: { id: string; q: number }[] = [];
   for (const t of hand) {
     if (seen.has(t.kind)) continue;
     seen.add(t.kind);
     const rest = hand.filter((x) => x.id !== t.id);
-    scored.push({ id: t.id, q: winningTiles(rest, melds).length * 80 + usefulness(rest) });
+    scored.push({ id: t.id, q: winningTiles(rest, melds, joker).length * 80 + usefulness(rest) - (joker && t.kind === joker ? 400 : 0) });
   }
   scored.sort((a, b) => b.q - a.q);
   const top = scored[0]?.q ?? 0;
@@ -73,7 +74,7 @@ export function pickAiAction(state: MatchState, seat: Seat): ClientAction | null
   const p = state.players[seat];
   if (phase.t === "draw" && phase.seat === seat) return { type: "draw", seat };
   if (phase.t === "discard" && phase.seat === seat) {
-    if (isWinningHand(p.hand, p.melds)) return { type: "claim", seat, kind: "mahjong" };
+    if (isWinningHand(p.hand, p.melds, state.joker ?? null)) return { type: "claim", seat, kind: "mahjong" };
     const c = countKinds(p.hand);
     for (const [kind, n] of c) {
       if (n >= 4) return { type: "secret_kong", seat, kind };
@@ -84,14 +85,14 @@ export function pickAiAction(state: MatchState, seat: Seat): ClientAction | null
         return { type: "sagasa", seat, meldIndex: i };
       }
     }
-    const tile = pickDiscard(p.hand, p.melds);
+    const tile = pickDiscard(p.hand, p.melds, state.joker ?? null);
     return { type: "discard", seat, tileId: tile.id };
   }
   return null;
 }
 
 export function claimsForAi(state: MatchState, seat: Seat, tile: Tile, from: Seat): Claim[] {
-  return collectClaims(state.players[seat], tile, from);
+  return collectClaims(state.players[seat], tile, from, state.joker ?? null);
 }
 
 export function chowHelp(hand: Tile[], discard: Tile): boolean {

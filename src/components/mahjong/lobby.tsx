@@ -39,7 +39,7 @@ export function Lobby({
 }: {
   name: string;
   onName: (v: string) => void;
-  onSit: () => void;
+  onSit: (joker?: boolean) => void;
   onOpen: () => void;
   onJoin: (code: string) => void;
   onHelp: () => void;
@@ -82,6 +82,10 @@ export function Lobby({
         <div className="lobby-actions">
           <Button size="lg" onClick={(e) => { sparkleAtElement(e.currentTarget, { count: 28, spread: 110 }); onSit(); }} className="play-big magic-btn">
             Play with Arnold, Danny and Mendra
+            <ArrowRight size={22} />
+          </Button>
+          <Button size="lg" onClick={(e) => { sparkleAtElement(e.currentTarget, { count: 28, spread: 110 }); onSit(true); }} className="play-big magic-btn joker-btn">
+            Play the Joker Table with Victor
             <ArrowRight size={22} />
           </Button>
         </div>

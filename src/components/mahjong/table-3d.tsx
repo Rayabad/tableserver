@@ -1437,7 +1437,7 @@ export function Table3D({
                 {turnWhere === w ? turnSparks : null}
                 {RIG_PACKS[w] ? (
                   <RigPortrait
-                    pack={RIG_PACKS[w]!}
+                    pack={view.jokerMode && w === "north" ? "/characters/victor" : view.jokerMode && w === "east" ? "/characters/orlan" : RIG_PACKS[w]!}
                     talking={r.talking}
                     mood={r.mood}
                     lookX={rigLook(w, gazeFor(w)).x}

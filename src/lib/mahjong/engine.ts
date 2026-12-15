@@ -3,6 +3,7 @@ import {
   countKinds,
   isBonus,
   isSuited,
+  labelKind,
   rankOf,
   removeIds,
   sortHand,
@@ -23,9 +24,9 @@ import type {
   Seat,
   Tile,
 } from "./types";
-import { HOUSE_NAMES, STARTING_CHIPS } from "./types";
+import { HOUSE_NAMES, HOUSE_NAMES_JOKER, STARTING_CHIPS } from "./types";
 import { isWinningHand, winningTiles } from "./win";
-import { mulberry32 } from "./tiles";
+import { mulberry32, suitedKind, SUITS } from "./tiles";
 import { dealFromPlan, isValidPlan, planFromSeed } from "./wall-plan";
 import type { WallPlan } from "./wall-plan";
 
@@ -68,11 +69,11 @@ export function findChowOptions(hand: Tile[], discard: Tile): [Tile, Tile][] {
   return options;
 }
 
-export function collectClaims(player: Player, discard: Tile, from: Seat): Claim[] {
+export function collectClaims(player: Player, discard: Tile, from: Seat, joker?: Kind | null): Claim[] {
   if (player.seat === from) return [];
   const claims: Claim[] = [];
   const hand = player.hand;
-  if (isWinningHand([...hand, discard], player.melds)) {
+  if (isWinningHand([...hand, discard], player.melds, joker)) {
     claims.push({ seat: player.seat, kind: "mahjong" });
   }
   const n = hand.filter((t) => t.kind === discard.kind).length;
@@ -166,6 +167,7 @@ function finishWin(
     discardCount: state.discards.length,
     dealer: state.dealer,
     from,
+    joker: state.joker ?? null,
   });
   const payments = settlePayments({
     winner,
@@ -231,7 +233,7 @@ function enterClaims(state: MatchState, from: Seat, tile: Tile, now: number): Ma
     const seat = s as Seat;
     if (seat === from) continue;
     const p = state.players[seat];
-    const cs = collectClaims(p, tile, from);
+    const cs = collectClaims(p, tile, from, state.joker ?? null);
     if (!cs.length) continue;
     if (p.kind === "ai") {
       const picked = pickQueuedAiClaim(cs, p);
@@ -324,6 +326,11 @@ function dealWall(state: MatchState, now: number, given?: WallPlan): MatchState 
   state.roll = { dice: plan.dice, wallSeat: dealt.breakInfo.wallSeat, reversed: dealt.breakInfo.reversed };
   state.wall = dealt.wall;
   state.discards = [];
+  if (state.jokerMode) {
+    // One suited kind is wild this round, chosen from the seed so every device agrees.
+    const r = mulberry32((state.seed ^ (state.round * 0x45d9f3b)) >>> 0);
+    state.joker = suitedKind(SUITS[Math.floor(r() * 3)], 1 + Math.floor(r() * 9));
+  } else state.joker = null;
   for (const p of state.players) {
     p.hand = [];
     p.flowers = [];
@@ -339,10 +346,11 @@ function dealWall(state: MatchState, now: number, given?: WallPlan): MatchState 
   for (const p of state.players) p.hand = sortHand(p.hand);
 
   const dealer = state.players[state.dealer];
-  if (isWinningHand(dealer.hand, dealer.melds)) {
+  if (isWinningHand(dealer.hand, dealer.melds, state.joker ?? null)) {
     pushLog(state, `${dealer.name} — Bisaklat!`);
     return finishWin(state, state.dealer, "bisaklat", null, extra ?? null);
   }
+  if (state.joker) pushLog(state, `Joker this round: ${labelKind(state.joker)} — it can be any tile that completes your hand.`);
   pushLog(state, `Round ${state.round}. ${dealer.name} is mano.`);
   return goDiscard(state, state.dealer, now);
 }
@@ -367,6 +375,8 @@ export function createMatch(opts: {
   humanName: string;
   now?: number;
   extras?: { id: string; name: string; kind: Player["kind"] }[];
+  /** Joker table: a wild tile each round, with Victor in Arnold's seat and Orlan in Danny's. */
+  joker?: boolean;
 }): MatchState {
   const extras = opts.extras ?? [];
   const make = (seat: Seat): Player => {
@@ -383,7 +393,8 @@ export function createMatch(opts: {
       };
     }
     const extra = extras[seat - 1];
-    const house = HOUSE_NAMES[(seat - 1) % HOUSE_NAMES.length];
+    const names = opts.joker ? HOUSE_NAMES_JOKER : HOUSE_NAMES;
+    const house = names[(seat - 1) % names.length];
     return {
       id: extra?.id ?? `ai-${seat}`,
       name: extra?.name ?? house,
@@ -412,6 +423,8 @@ export function createMatch(opts: {
     startedAt: opts.now ?? 0,
     humanSeat: 0,
     roll: null,
+    jokerMode: !!opts.joker,
+    joker: null,
   };
 }
 
@@ -480,13 +493,13 @@ export function reduce(state: MatchState, action: ClientAction, now: number): Ma
   if (action.type === "claim") {
     if (action.kind === "mahjong" && phase.t === "discard" && phase.seat === action.seat) {
       const p = next.players[action.seat];
-      if (!isWinningHand(p.hand, p.melds)) return state;
+      if (!isWinningHand(p.hand, p.melds, next.joker ?? null)) return state;
       return finishWin(next, action.seat, "bunot", null, p.hand[p.hand.length - 1] ?? null);
     }
     if (phase.t !== "claims") return state;
     if (!phase.humanSeats.includes(action.seat)) return state;
     const p = next.players[action.seat];
-    const legal = collectClaims(p, phase.tile, phase.from);
+    const legal = collectClaims(p, phase.tile, phase.from, next.joker ?? null);
     let match = legal.find((c) => {
       if (c.kind !== action.kind) return false;
       if (c.kind === "chow") {
@@ -553,10 +566,10 @@ export function selectView(state: MatchState, you: Seat): ClientView {
   const p = state.players[you];
   const legalClaims =
     state.phase.t === "claims" && state.phase.humanSeats.includes(you)
-      ? collectClaims(p, state.phase.tile, state.phase.from)
+      ? collectClaims(p, state.phase.tile, state.phase.from, state.joker ?? null)
       : state.phase.t === "discard" &&
           state.phase.seat === you &&
-          isWinningHand(p.hand, p.melds)
+          isWinningHand(p.hand, p.melds, state.joker ?? null)
         ? [{ seat: you, kind: "mahjong" as const }]
         : [];
 
@@ -603,7 +616,9 @@ export function selectView(state: MatchState, you: Seat): ClientView {
     waiting:
       (state.phase.t === "draw" ||
         (state.phase.t === "discard" && state.phase.seat !== you)) &&
-      winningTiles(p.hand, p.melds).length > 0,
+      winningTiles(p.hand, p.melds, state.joker ?? null).length > 0,
+    joker: state.joker ?? null,
+    jokerMode: !!state.jokerMode,
   };
 }
 

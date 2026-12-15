@@ -6,7 +6,7 @@ import {
   isSevenPairsPattern,
   winningTiles,
 } from "./win";
-import type { Player, RoundResult, Seat, Tile } from "./types";
+import type { Kind, Player, RoundResult, Seat, Tile } from "./types";
 
 export function scoreWin(opts: {
   player: Player;
@@ -16,6 +16,7 @@ export function scoreWin(opts: {
   discardCount: number;
   dealer: Seat;
   from: Seat | null;
+  joker?: Kind | null;
 }): { points: number; patterns: string[] } {
   const { player, concealed, way, discardCount } = opts;
   const exposed = player.melds;
@@ -68,7 +69,7 @@ export function scoreWin(opts: {
   }
   if (way !== "bisaklat" && opts.winTile) {
     const without = concealed.filter((t) => t.id !== opts.winTile?.id);
-    const waits = winningTiles(without, exposed);
+    const waits = winningTiles(without, exposed, opts.joker ?? null);
     if (waits.length === 1) {
       points += 10;
       patterns.push("Single wait");

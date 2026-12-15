@@ -89,6 +89,9 @@ export interface MatchState {
   roll: { dice: [number, number]; wallSeat: Seat; reversed: boolean } | null;
   /** Round 1 only: the roll-off that chose the first mano. */
   manoDraw?: ManoDraw;
+  /** Joker table: one suited tile kind is wild each round (it can stand for any tile that completes the hand). */
+  jokerMode?: boolean;
+  joker?: Kind | null;
 }
 
 /** Each pass is the seats still in the roll-off with their dice; the last pass has one winner. */
@@ -139,9 +142,14 @@ export interface ClientView {
   canSecretKong: Kind[];
   canSagasa: number[];
   waiting: boolean;
+  /** The wild tile kind this round, or null when the table has no joker. */
+  joker: Kind | null;
+  jokerMode: boolean;
 }
 
 export const SEAT_WIND = ["East", "South", "West", "North"] as const;
 export const SEAT_LABEL = ["Mano", "South", "West", "North"] as const;
 export const STARTING_CHIPS = 500;
 export const HOUSE_NAMES = ["Danny", "Arnold", "Mendra"] as const;
+/** At the Joker table Victor sits where Arnold does, and Orlan where Danny does. */
+export const HOUSE_NAMES_JOKER = ["Orlan", "Victor", "Mendra"] as const;

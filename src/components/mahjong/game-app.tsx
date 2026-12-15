@@ -84,7 +84,7 @@ export function GameApp() {
       <Lobby
         name={name}
         onName={(v) => useMahjong.getState().setName(v)}
-        onSit={() => useMahjong.getState().sitVsHouse()}
+        onSit={(joker) => useMahjong.getState().sitVsHouse(joker)}
         onOpen={() => {
           unlockAudio();
           setNet({ role: "host", code: makeCode() });

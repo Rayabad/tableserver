@@ -576,6 +576,12 @@ export function MahjongTable({
             ) : null}
           </div>
         ) : null}
+        {view.jokerMode && view.joker ? (
+          <div className="joker-badge" title="Joker: this tile can stand for any tile that completes your hand">
+            <span>Joker</span>
+            <MahjongTile tile={{ id: "joker-badge", kind: view.joker } as Tile} size="tiny" />
+          </div>
+        ) : null}
         {mode3d ? null : (<>
         <SeatRack view={view} seat={byRel.north} where="north" reaction={moods[byRel.north]} showFlowers={stage === "ready"} />
         <SeatRack view={view} seat={byRel.west} where="west" reaction={moods[byRel.west]} showFlowers={stage === "ready"} />

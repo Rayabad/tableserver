@@ -24,7 +24,7 @@ interface MahjongStore {
   muted: boolean;
   roomCode: string | null;
   setName: (name: string) => void;
-  sitVsHouse: () => void;
+  sitVsHouse: (joker?: boolean) => void;
   dispatch: (action: ClientAction) => void;
   selectTile: (id: string | null) => void;
   tick: (now: number) => void;
@@ -53,12 +53,12 @@ export const useMahjong = create<MahjongStore>((set, get) => ({
     if (typeof window !== "undefined") localStorage.setItem("mesa:name", trimmed);
     set({ name: trimmed });
   },
-  sitVsHouse: () => {
+  sitVsHouse: (joker = false) => {
     ensureTests();
     unlockAudio();
     const now = performance.now();
     const match = reduce(
-      createMatch({ seed: (Date.now() ^ (Math.random() * 0xffff)) >>> 0, humanName: get().name || "You", now }),
+      createMatch({ seed: (Date.now() ^ (Math.random() * 0xffff)) >>> 0, humanName: get().name || "You", now, joker }),
       { type: "deal" },
       now,
     );
