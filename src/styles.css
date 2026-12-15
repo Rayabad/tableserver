@@ -1275,3 +1275,6 @@
 .open-table-joker { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: linear-gradient(90deg, #7b2cbf, #c0392b); color: #fff; font-style: normal; font-size: .72rem; font-weight: 700; vertical-align: middle; }
 .hud-table { margin: 0 0 2px; font: 700 1.05rem/1.2 var(--font-display, Georgia, serif); color: #ffe9b0; letter-spacing: .01em; }
 .hud-table em { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: linear-gradient(90deg, #7b2cbf, #c0392b); color: #fff; font: 700 .68rem/1.4 ui-sans-serif, system-ui, sans-serif; font-style: normal; vertical-align: middle; }
+.auto-btn { height: 36px; padding: 0 14px; border-radius: 999px; font: 600 .82rem/1 ui-sans-serif, system-ui, sans-serif; color: #ffe9b0; background: rgba(255,226,150,.08); border: 1px solid rgba(255,210,120,.45); cursor: pointer; }
+.auto-btn.is-on { background: linear-gradient(90deg, #1f8a5b, #2fb37a); color: #fff; border-color: transparent; box-shadow: 0 0 0 3px rgba(47,179,122,.25); }
+.score-auto { margin-left: 6px; padding: 0 7px; border-radius: 999px; background: #1f8a5b; color: #fff; font-size: .68rem; font-weight: 700; }

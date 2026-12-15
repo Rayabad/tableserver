@@ -125,10 +125,15 @@ export function MahjongTable({
   onAnimating,
   xrayHands,
   tableName,
+  autoOn,
+  onToggleAuto,
 }: {
   view: ClientView;
   /** Online tables show their name (a Manila street, or the code) in the top bar. */
   tableName?: string;
+  /** Online friends tables: let the house play your seat while you step away. */
+  autoOn?: boolean;
+  onToggleAuto?: () => void;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onAction: (a: ClientAction) => void;
@@ -555,6 +560,11 @@ export function MahjongTable({
           {view.waiting ? <span className="hud-wait">Waiting</span> : null}
         </div>
         <div className="hud-right">
+          {onToggleAuto ? (
+            <button type="button" className={`auto-btn${autoOn ? " is-on" : ""}`} onClick={onToggleAuto} aria-pressed={!!autoOn}>
+              {autoOn ? "Auto on · tap to play" : "Auto: hold my seat"}
+            </button>
+          ) : null}
           <button type="button" className="icon-btn" onClick={onToggleMute} aria-label={muted ? "Unmute" : "Mute"}>
             {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
           </button>
@@ -708,6 +718,7 @@ export function MahjongTable({
             <p className="seat-name">
               {yours.name}
               {view.dealer === you ? <span className="seat-mano">Mano</span> : null}
+              {view.players[you]?.auto ? <span className="score-auto">Auto</span> : null}
             </p>
             <p className="chips-line tabular-nums">{yours.chips} chips</p>
           </div>
@@ -930,6 +941,7 @@ export function MahjongTable({
                   <PlayerAvatar name={p.name} mood={moods[p.seat].mood} talking={moods[p.seat].talking} size={26} />
                   {p.name}
                   {view.dealer === p.seat ? <span className="seat-mano">Mano</span> : null}
+                  {p.auto ? <span className="score-auto">Auto</span> : null}
                 </span>
                 <span className="tabular-nums">
                   {p.chips}

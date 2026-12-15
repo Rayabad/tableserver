@@ -38,6 +38,8 @@ export interface Player {
   flowers: Tile[];
   melds: Meld[];
   chips: number;
+  /** A friend stepped away: the house plays this seat until they come back. */
+  auto?: boolean;
 }
 
 export type Phase =
@@ -124,6 +126,7 @@ export type ClientAction =
   | { type: "pass"; seat: Seat }
   | { type: "secret_kong"; seat: Seat; kind: Kind }
   | { type: "sagasa"; seat: Seat; meldIndex: number }
+  | { type: "set_auto"; seat: Seat; on: boolean }
   | { type: "next_round"; plan?: WallPlan };
 
 export interface PublicPlayer {
@@ -135,6 +138,7 @@ export interface PublicPlayer {
   flowers: Tile[];
   melds: Meld[];
   chips: number;
+  auto?: boolean;
 }
 
 export interface ClientView {

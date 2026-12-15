@@ -47,8 +47,13 @@ function pushLog(state: MatchState, text: string) {
   state.log = [...state.log.slice(-36), { id: state.logSeq, text }];
 }
 
+/** The house plays this seat: a house player, or a friend who handed their seat over. */
+export function isBot(player: Player): boolean {
+  return player.kind === "ai" || !!player.auto;
+}
+
 function thinkUntil(now: number, player: Player): number {
-  return player.kind === "ai" ? now + AI_THINK_MS : now;
+  return isBot(player) ? now + AI_THINK_MS : now;
 }
 
 export function findChowOptions(hand: Tile[], discard: Tile): [Tile, Tile][] {
@@ -272,7 +277,7 @@ function enterClaims(state: MatchState, from: Seat, tile: Tile, now: number): Ma
     const p = state.players[seat];
     const cs = collectClaims(p, tile, from, state.joker ?? null);
     if (!cs.length) continue;
-    if (p.kind === "ai") {
+    if (isBot(p)) {
       const picked = pickQueuedAiClaim(cs, p);
       if (picked) queued.push(picked);
     } else {
@@ -544,6 +549,23 @@ export function reduce(state: MatchState, action: ClientAction, now: number): Ma
     return enterClaims(next, action.seat, tile, now);
   }
 
+  if (action.type === "set_auto") {
+    const p = next.players[action.seat];
+    if (!p || p.kind === "ai" || !!p.auto === action.on) return state;
+    p.auto = action.on;
+    pushLog(next, action.on ? `${p.name} handed the seat to the house.` : `${p.name} is back.`);
+    if (action.on) {
+      if ((phase.t === "draw" || phase.t === "discard") && phase.seat === action.seat) {
+        next.phase = { ...phase, thinkUntil: now + AI_THINK_MS };
+      }
+      // An open claim window: the house passes for them, so nobody waits.
+      if (phase.t === "claims" && phase.humanSeats.includes(action.seat)) {
+        return reduce(next, { type: "pass", seat: action.seat }, now);
+      }
+    }
+    return next;
+  }
+
   if (action.type === "pass") {
     if (phase.t !== "claims") return state;
     if (!phase.humanSeats.includes(action.seat)) return state;
@@ -652,6 +674,7 @@ export function selectView(state: MatchState, you: Seat): ClientView {
     id: pl.id,
     name: pl.name,
     kind: pl.kind,
+    auto: !!pl.auto,
     seat: pl.seat,
     handCount: pl.hand.length,
     flowers: pl.flowers,

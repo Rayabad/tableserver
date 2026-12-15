@@ -4,7 +4,7 @@ import { MahjongTable } from "@/components/mahjong/table";
 import { Button } from "@/components/ui/button";
 import { pickAiAction } from "@/lib/mahjong/ai";
 import { chimeClaim, chimeDiscard, chimeDraw, chimeWin, unlockAudio } from "@/lib/mahjong/audio";
-import { createMatch, drawMano, nextDealInfo, reduce, selectView } from "@/lib/mahjong/engine";
+import { createMatch, drawMano, isBot, nextDealInfo, reduce, selectView } from "@/lib/mahjong/engine";
 import { fetchWallPlan } from "@/lib/mahjong/wall-client";
 import type { ClientAction, ClientView, MatchState, Seat } from "@/lib/mahjong/types";
 import { HOUSE_NAMES, HOUSE_NAMES_JOKER } from "@/lib/mahjong/types";
@@ -166,11 +166,11 @@ export function NetTable({
       if (cur && !animating.current) {
         const phase = cur.phase;
         // No timers for people: claims wait for Pass or a call, and each player draws (Bunot) when they press it.
-        if (phase.t === "draw" && cur.players[phase.seat].kind === "ai" && now >= phase.thinkUntil) {
+        if (phase.t === "draw" && isBot(cur.players[phase.seat]) && now >= phase.thinkUntil) {
           applyHost({ type: "draw", seat: phase.seat });
         } else if (
           phase.t === "discard" &&
-          cur.players[phase.seat].kind === "ai" &&
+          isBot(cur.players[phase.seat]) &&
           now >= phase.thinkUntil
         ) {
           const action = pickAiAction(cur, phase.seat);
@@ -309,6 +309,10 @@ export function NetTable({
   return (
     <MahjongTable
       tableName={streetFromCode(code) ?? code}
+      autoOn={!!view.players[view.you]?.auto}
+      onToggleAuto={() =>
+        (role === "host" ? applyHost : guestAction)({ type: "set_auto", seat: view.you, on: !view.players[view.you]?.auto })
+      }
       onAnimating={onAnimating}
       view={view}
       selectedId={selectedId}
